@@ -9,6 +9,7 @@ import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
 
 import java.io.IOException;
+import java.util.Objects;
 
 /**
  * AccountAuthenticator for the SingleKey scheme (variant 2), as used by
@@ -98,6 +99,20 @@ public class SingleKeyAuthenticator implements AccountAuthenticator {
 
     public Signature getSignatureObject() {
         return anySignature.getSignature();
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (obj == null || getClass() != obj.getClass()) return false;
+        SingleKeyAuthenticator other = (SingleKeyAuthenticator) obj;
+        return Objects.equals(anyPublicKey, other.anyPublicKey)
+                && Objects.equals(anySignature, other.anySignature);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(anyPublicKey, anySignature);
     }
 
     @Override

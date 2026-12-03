@@ -228,6 +228,10 @@ class SlhDsaSha2128sTest {
         AnyPublicKey decodedPk = AnyPublicKey.deserialize(new Deserializer(anyPk.bcsToBytes()));
         assertEquals(AnyPublicKey.VARIANT_SLH_DSA_SHA2_128S, decodedPk.getVariant());
         assertEquals(priv.publicKey(), decodedPk.getPublicKey());
+        assertEquals(anyPk, decodedPk);
+        assertEquals(anyPk.hashCode(), decodedPk.hashCode());
+        assertNotEquals(anyPk, new AnyPublicKey(Ed25519PrivateKey.generate().publicKey()));
+        assertNotEquals(anyPk, "other");
         assertThrows(IllegalArgumentException.class, () -> new AnyPublicKey(null));
 
         byte[] msg = "hello aptos".getBytes(StandardCharsets.UTF_8);
@@ -326,7 +330,15 @@ class SlhDsaSha2128sTest {
         assertThrows(IllegalArgumentException.class,
                 () -> SlhDsaSha2128sPrivateKey.fromDerivationPath(null, TEST_MNEMONIC));
         assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", "   "));
+        assertThrows(IllegalArgumentException.class,
                 () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("invalid", seed));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m", new byte[0]));
     }
 
     @Test
@@ -366,6 +378,9 @@ class SlhDsaSha2128sTest {
         assertEquals(SingleKeyAuthenticator.VARIANT_SINGLE_KEY, authBytes[0]);
         assertEquals(AnyPublicKey.VARIANT_SLH_DSA_SHA2_128S, authBytes[1]);
         SingleKeyAuthenticator decodedAuth = SingleKeyAuthenticator.deserialize(new Deserializer(authBytes));
+        assertEquals(singleAuth, decodedAuth);
+        assertEquals(singleAuth.hashCode(), decodedAuth.hashCode());
+        assertNotEquals(singleAuth, "other");
         assertEquals(account.getPublicKey(), decodedAuth.getPublicKeyObject());
         assertEquals(singleAuth.getSignatureObject(), decodedAuth.getSignatureObject());
 

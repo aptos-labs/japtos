@@ -100,6 +100,9 @@ public class Bip44Utils {
         if (!isValidHardenedPath(path)) {
             throw new IllegalArgumentException("Invalid derivation path: " + path);
         }
+        if (mnemonic == null || mnemonic.trim().isEmpty()) {
+            throw new IllegalArgumentException("Mnemonic cannot be null or empty");
+        }
         return deriveSlhDsaSha2128sThreeSeedsFromSeed(path, mnemonicToSeed(mnemonic));
     }
 
@@ -113,6 +116,9 @@ public class Bip44Utils {
     public static byte[] deriveSlhDsaSha2128sThreeSeedsFromSeed(String path, byte[] seed) {
         if (!isValidGenericHardenedPath(path)) {
             throw new IllegalArgumentException("Invalid derivation path " + path);
+        }
+        if (seed == null || seed.length == 0) {
+            throw new IllegalArgumentException("Seed cannot be null or empty");
         }
         DerivedKeys current = deriveKey(
                 SLH_DSA_SHA2_128S_SEED.getBytes(StandardCharsets.UTF_8), seed);

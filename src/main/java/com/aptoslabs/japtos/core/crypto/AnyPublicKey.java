@@ -7,6 +7,7 @@ import com.aptoslabs.japtos.core.AccountAddress;
 import com.aptoslabs.japtos.core.AuthenticationKey;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 /**
  * Wrapper for any public key type supported by Aptos.
@@ -140,6 +141,19 @@ public class AnyPublicKey implements PublicKey, Serializable {
     public boolean verifySignature(byte[] message, Signature signature) {
         // Delegate to the wrapped public key
         return publicKey.verifySignature(message, signature);
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (obj == null || getClass() != obj.getClass()) return false;
+        AnyPublicKey other = (AnyPublicKey) obj;
+        return variant == other.variant && Arrays.equals(toBytes(), other.toBytes());
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * variant + Arrays.hashCode(toBytes());
     }
 }
 
