@@ -58,7 +58,7 @@ public class Bip44Utils {
      * Format: m/44'/637'/account'/change'/address_index'
      */
     private static final Pattern APTOS_HARDENED_PATH_PATTERN =
-            Pattern.compile("^m/44'/637'/[0-9]+'/[0-9]+'/[0-9]+'?$");
+            Pattern.compile("^m/44'/637'/[0-9]+'/[0-9]+'/[0-9]+'$");
 
     /**
      * Validates whether a derivation path follows the Aptos BIP44 hardened format.
@@ -70,7 +70,7 @@ public class Bip44Utils {
      * @return true if the path is valid, false otherwise
      */
     public static boolean isValidHardenedPath(String path) {
-        return APTOS_HARDENED_PATH_PATTERN.matcher(path).matches();
+        return path != null && APTOS_HARDENED_PATH_PATTERN.matcher(path).matches();
     }
 
     private static final Pattern GENERIC_HARDENED_PATH_PATTERN =
@@ -92,11 +92,14 @@ public class Bip44Utils {
      * SLIP-0010 with curve seed {@value #SLH_DSA_SHA2_128S_SEED}, hardened derivation only,
      * then {@code derivedKey(32) || chainCode[0..16]}.
      *
-     * @param path     a fully-hardened derivation path (e.g., {@code m/44'/637'/0'/0'/0'})
+     * @param path     an Aptos BIP44 hardened derivation path ({@code m/44'/637'/a'/c'/i'})
      * @param mnemonic the BIP39 mnemonic seed phrase
      * @return the 48-byte three-seeds key material
      */
     public static byte[] deriveSlhDsaSha2128sThreeSeeds(String path, String mnemonic) {
+        if (!isValidHardenedPath(path)) {
+            throw new IllegalArgumentException("Invalid derivation path: " + path);
+        }
         return deriveSlhDsaSha2128sThreeSeedsFromSeed(path, mnemonicToSeed(mnemonic));
     }
 

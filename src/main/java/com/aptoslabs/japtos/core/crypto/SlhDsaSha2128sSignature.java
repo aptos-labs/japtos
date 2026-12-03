@@ -40,6 +40,11 @@ public class SlhDsaSha2128sSignature extends Signature implements Serializable {
     }
 
     public static SlhDsaSha2128sSignature deserialize(Deserializer deserializer) throws IOException {
-        return fromBytes(deserializer.deserializeBytes());
+        int length = deserializer.deserializeUleb128AsU32();
+        if (length != LENGTH) {
+            throw new IOException("Invalid SLH-DSA-SHA2-128s signature length: expected "
+                    + LENGTH + ", got " + length);
+        }
+        return fromBytes(deserializer.deserializeFixedBytes(LENGTH));
     }
 }

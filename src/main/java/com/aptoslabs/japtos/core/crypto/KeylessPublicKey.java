@@ -81,7 +81,12 @@ public class KeylessPublicKey implements PublicKey {
     public static KeylessPublicKey deserialize(com.aptoslabs.japtos.bcs.Deserializer deserializer) 
             throws IOException {
         String iss = deserializer.deserializeString();
-        byte[] idCommitment = deserializer.deserializeBytes();
+        int length = deserializer.deserializeUleb128AsU32();
+        if (length != ID_COMMITMENT_LENGTH) {
+            throw new IOException("Invalid Keyless id commitment length: expected "
+                    + ID_COMMITMENT_LENGTH + ", got " + length);
+        }
+        byte[] idCommitment = deserializer.deserializeFixedBytes(ID_COMMITMENT_LENGTH);
         return new KeylessPublicKey(iss, idCommitment);
     }
     

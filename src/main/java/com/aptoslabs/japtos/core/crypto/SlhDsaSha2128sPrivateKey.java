@@ -102,12 +102,11 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
     }
 
     /**
-     * Hardened-only HD derivation from a mnemonic. Mirrors the TypeScript SDK: any
-     * fully-hardened path is accepted (BIP44 Aptos paths such as
-     * {@code m/44'/637'/0'/0'/0'} satisfy this).
+     * Hardened-only HD derivation from a mnemonic using an Aptos BIP44 path
+     * ({@code m/44'/637'/a'/c'/i'}, with every segment hardened).
      */
     public static SlhDsaSha2128sPrivateKey fromDerivationPath(String path, String mnemonic) {
-        if (!Bip44Utils.isValidGenericHardenedPath(path)) {
+        if (!Bip44Utils.isValidHardenedPath(path)) {
             throw new IllegalArgumentException("Invalid derivation path " + path);
         }
         return fromBytes(Bip44Utils.deriveSlhDsaSha2128sThreeSeeds(path, mnemonic));
@@ -141,7 +140,7 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
 
     @Override
     public String toString() {
-        return toAIP80String();
+        return "SlhDsaSha2128sPrivateKey{<redacted>}";
     }
 
     /** AIP-80 form, e.g. {@code slh-dsa-sha2-128s-priv-0x<96 hex chars>}. */
@@ -155,7 +154,12 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
     }
 
     public static SlhDsaSha2128sPrivateKey deserialize(Deserializer deserializer) throws IOException {
-        return fromBytes(deserializer.deserializeBytes());
+        int length = deserializer.deserializeUleb128AsU32();
+        if (length != LENGTH) {
+            throw new IOException("Invalid SLH-DSA-SHA2-128s private key length: expected "
+                    + LENGTH + ", got " + length);
+        }
+        return fromBytes(deserializer.deserializeFixedBytes(LENGTH));
     }
 
     @Override

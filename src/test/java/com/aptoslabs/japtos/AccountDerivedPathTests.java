@@ -162,7 +162,8 @@ class AccountDerivedPathTests {
         Logger.info("=== Testing Invalid Derivation Paths ===");
 
         String[] invalidPaths = {
-                "m/44'/637'/0'/0/0",     // Missing hardened marker on last component
+                "m/44'/637'/0'/0'/0",    // Missing hardened marker on last component
+                "m/44'/637'/0'/0/0",     // Missing hardened marker on last two components
                 "m/44'/636'/0'/0'/0'",   // Wrong coin type
                 "m/44/637'/0'/0'/0'",    // Missing hardened marker on purpose
                 "m/44'/637'",           // Too short

@@ -6,6 +6,7 @@ import com.aptoslabs.japtos.account.SlhDsaSha2128sAccount;
 import com.aptoslabs.japtos.bcs.Deserializer;
 import com.aptoslabs.japtos.bcs.Serializer;
 import com.aptoslabs.japtos.core.AccountAddress;
+import com.aptoslabs.japtos.core.AuthenticationKey;
 import com.aptoslabs.japtos.transaction.RawTransaction;
 import com.aptoslabs.japtos.transaction.SignedTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
@@ -18,12 +19,16 @@ import com.aptoslabs.japtos.types.TransactionArgument;
 import com.aptoslabs.japtos.utils.Bip44Utils;
 import com.aptoslabs.japtos.utils.CryptoUtils;
 import com.aptoslabs.japtos.utils.HexUtils;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -121,12 +126,14 @@ class SlhDsaSha2128sTest {
     }
 
     @Test
-    @DisplayName("AIP-80 formatting and strict/non-strict parsing")
+    @DisplayName("AIP-80 formatting, redacted toString, and strict/non-strict parsing")
     void aip80RoundTripAndStrictMode() {
         SlhDsaSha2128sPrivateKey priv = fixedKey();
         String aip80 = priv.toAIP80String();
         assertEquals("slh-dsa-sha2-128s-priv-0x" + SEED_48, aip80);
-        assertEquals(aip80, priv.toString());
+        assertEquals("SlhDsaSha2128sPrivateKey{<redacted>}", priv.toString());
+        assertFalse(priv.toString().contains(SEED_48));
+        assertFalse(priv.toString().contains(aip80));
 
         assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex(aip80));
         assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex(aip80, true));
@@ -160,6 +167,55 @@ class SlhDsaSha2128sTest {
         // ULEB128(7856) is 2 bytes (0xb0 0x3d) + 7856 signature bytes
         assertEquals(2 + SlhDsaSha2128sSignature.LENGTH, sigBytes.length);
         assertEquals(sig, SlhDsaSha2128sSignature.deserialize(new Deserializer(sigBytes)));
+
+        // Wrong lengths during BCS deserialization must throw IOException (not IllegalArgumentException).
+        Serializer wrongPk = new Serializer();
+        wrongPk.serializeBytes(new byte[31]);
+        assertThrows(IOException.class,
+                () -> SlhDsaSha2128sPublicKey.deserialize(new Deserializer(wrongPk.toByteArray())));
+
+        Serializer wrongAnyPk = new Serializer();
+        wrongAnyPk.serializeU32AsUleb128(AnyPublicKey.VARIANT_SLH_DSA_SHA2_128S);
+        wrongAnyPk.serializeBytes(new byte[31]);
+        assertThrows(IOException.class,
+                () -> AnyPublicKey.deserialize(new Deserializer(wrongAnyPk.toByteArray())));
+
+        Serializer wrongSk = new Serializer();
+        wrongSk.serializeBytes(new byte[47]);
+        assertThrows(IOException.class,
+                () -> SlhDsaSha2128sPrivateKey.deserialize(new Deserializer(wrongSk.toByteArray())));
+
+        Serializer wrongSig = new Serializer();
+        wrongSig.serializeBytes(new byte[64]);
+        assertThrows(IOException.class,
+                () -> SlhDsaSha2128sSignature.deserialize(new Deserializer(wrongSig.toByteArray())));
+
+        Serializer wrongAnyEdSig = new Serializer();
+        wrongAnyEdSig.serializeU32AsUleb128(AnySignature.VARIANT_ED25519);
+        wrongAnyEdSig.serializeBytes(new byte[63]);
+        assertThrows(IOException.class,
+                () -> AnySignature.deserialize(new Deserializer(wrongAnyEdSig.toByteArray())));
+
+        Serializer wrongAnySlhSig = new Serializer();
+        wrongAnySlhSig.serializeU32AsUleb128(AnySignature.VARIANT_SLH_DSA_SHA2_128S);
+        wrongAnySlhSig.serializeBytes(new byte[64]);
+        assertThrows(IOException.class,
+                () -> AnySignature.deserialize(new Deserializer(wrongAnySlhSig.toByteArray())));
+
+        Serializer wrongKeyless = new Serializer();
+        wrongKeyless.serializeString("https://accounts.google.com");
+        wrongKeyless.serializeBytes(new byte[16]);
+        assertThrows(IOException.class,
+                () -> KeylessPublicKey.deserialize(new Deserializer(wrongKeyless.toByteArray())));
+
+        // Oversized ULEB128 length prefix must throw IOException immediately without allocating.
+        byte[] hugeLength = new byte[]{(byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff, 0x07};
+        assertThrows(IOException.class,
+                () -> SlhDsaSha2128sPublicKey.deserialize(new Deserializer(hugeLength)));
+        assertThrows(IOException.class,
+                () -> SlhDsaSha2128sPrivateKey.deserialize(new Deserializer(hugeLength)));
+        assertThrows(IOException.class,
+                () -> SlhDsaSha2128sSignature.deserialize(new Deserializer(hugeLength)));
     }
 
     @Test
@@ -185,12 +241,18 @@ class SlhDsaSha2128sTest {
         AnySignature decodedSlhSig = AnySignature.deserialize(new Deserializer(slhSigWire));
         assertEquals(anySlhSig, decodedSlhSig);
         assertEquals(anySlhSig.hashCode(), decodedSlhSig.hashCode());
-        assertTrue(anySlhSig.toString().contains("variant=4"));
+        String anySlhSigStr = anySlhSig.toString();
+        assertTrue(anySlhSigStr.contains("variant=4"));
+        assertTrue(anySlhSigStr.contains("length=7856"));
+        assertTrue(anySlhSigStr.length() < 128, "AnySignature.toString() should be shortened, got length " + anySlhSigStr.length());
+        assertFalse(anySlhSigStr.contains(slhSig.toHexString()));
 
         // Ed25519 signature in AnySignature (variant 0)
         Signature edSig = Ed25519PrivateKey.generate().sign(msg);
         AnySignature anyEdSig = new AnySignature(edSig);
         assertEquals(AnySignature.VARIANT_ED25519, anyEdSig.getVariant());
+        assertTrue(anyEdSig.toString().contains("variant=0"));
+        assertTrue(anyEdSig.toString().contains("length=64"));
         AnySignature decodedEdSig = AnySignature.deserialize(new Deserializer(anyEdSig.bcsToBytes()));
         assertEquals(anyEdSig, decodedEdSig);
         assertNotEquals(anyEdSig, anySlhSig);
@@ -236,8 +298,33 @@ class SlhDsaSha2128sTest {
         assertTrue(Bip44Utils.isValidGenericHardenedPath("m/44'/637'/0'/0'/0'"));
         assertFalse(Bip44Utils.isValidGenericHardenedPath(null));
         assertFalse(Bip44Utils.isValidGenericHardenedPath("m/44/637/0/0/0"));
+
+        // Unified derivation-path rule: public mnemonic APIs require m/44'/637'/a'/c'/i' with every segment hardened.
+        assertTrue(Bip44Utils.isValidHardenedPath("m/44'/637'/0'/0'/0'"));
+        assertFalse(Bip44Utils.isValidHardenedPath(null));
+        assertFalse(Bip44Utils.isValidHardenedPath("m"));
+        assertFalse(Bip44Utils.isValidHardenedPath("m/0'"));
+        assertFalse(Bip44Utils.isValidHardenedPath("m/44'/637'/0'/0'/0"));
+        assertFalse(Bip44Utils.isValidHardenedPath("m/44'/636'/0'/0'/0'"));
+        assertFalse(Bip44Utils.isValidHardenedPath("m/44'/637'/-1'/0'/0'"));
+        assertFalse(Bip44Utils.isValidHardenedPath("m/44'/637'/+1'/0'/0'"));
+
+        for (String badPath : List.of(
+                "m",
+                "m/0'",
+                "m/44'/637'/0'/0'/0",
+                "m/44'/636'/0'/0'/0'",
+                "m/44/637/0/0/0",
+                "m/44'/637'/0'/0'/0'/0'")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> SlhDsaSha2128sPrivateKey.fromDerivationPath(badPath, TEST_MNEMONIC),
+                    "fromDerivationPath should reject " + badPath);
+            assertThrows(IllegalArgumentException.class,
+                    () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeeds(badPath, TEST_MNEMONIC),
+                    "deriveSlhDsaSha2128sThreeSeeds should reject " + badPath);
+        }
         assertThrows(IllegalArgumentException.class,
-                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44/637/0/0/0", TEST_MNEMONIC));
+                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath(null, TEST_MNEMONIC));
         assertThrows(IllegalArgumentException.class,
                 () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("invalid", seed));
     }
@@ -288,6 +375,33 @@ class SlhDsaSha2128sTest {
         assertArrayEquals(authBytes, wrappedAuth.bcsToBytes());
         assertThrows(IOException.class,
                 () -> SingleKeyAuthenticator.deserialize(new Deserializer(new byte[]{0})));
+
+        // SingleKeyAuthenticator computes the SingleKey (scheme 2) auth key for every key type, including Ed25519
+        Ed25519PrivateKey edPriv = Ed25519PrivateKey.generate();
+        Ed25519PublicKey edPub = edPriv.publicKey();
+        Signature edSig = edPriv.sign(msg);
+        SingleKeyAuthenticator edSingleAuth = new SingleKeyAuthenticator(edPub, edSig);
+        byte[] expectedEdSingleAuthKey = AuthenticationKey.fromSchemeAndBytes(
+                (byte) SingleKeyAuthenticator.VARIANT_SINGLE_KEY,
+                new AnyPublicKey(edPub).bcsToBytes()).toBytes();
+        assertArrayEquals(expectedEdSingleAuthKey, edSingleAuth.getAuthenticationKey());
+        assertFalse(Arrays.equals(edPub.authKey().toBytes(), edSingleAuth.getAuthenticationKey()));
+
+        // SingleKeyAuthenticator rejects mismatched public key / signature types in constructor and deserialize
+        assertThrows(IllegalArgumentException.class,
+                () -> new SingleKeyAuthenticator(edPub, singleAuth.getSignatureObject()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new SingleKeyAuthenticator(account.getPublicKey(), edSig));
+        KeylessPublicKey keylessPub = new KeylessPublicKey("https://accounts.google.com", new byte[32]);
+        assertThrows(IllegalArgumentException.class,
+                () -> new SingleKeyAuthenticator(keylessPub, edSig));
+
+        Serializer mismatchedWire = new Serializer();
+        mismatchedWire.serializeU32AsUleb128(SingleKeyAuthenticator.VARIANT_SINGLE_KEY);
+        new AnyPublicKey(account.getPublicKey()).serialize(mismatchedWire);
+        new AnySignature(edSig).serialize(mismatchedWire);
+        assertThrows(IOException.class,
+                () -> SingleKeyAuthenticator.deserialize(new Deserializer(mismatchedWire.toByteArray())));
 
         // Transaction flow: SignedTransaction wraps SingleKey in SingleSender (variant 4).
         RawTransaction raw = sampleRawTransaction(account.getAccountAddress());
@@ -381,6 +495,63 @@ class SlhDsaSha2128sTest {
         // Bitmap: bit 1 set (MSB-first => 0x40 0x00 0x00 0x00)
         assertArrayEquals(new byte[]{0x40, 0x00, 0x00, 0x00}, d.deserializeBytes());
         assertEquals(0, d.remaining());
+    }
+
+    @Test
+    @DisplayName("Shared cross-SDK SLH-DSA-SHA2-128s JSON fixture passes all assertions")
+    void sharedCrossSdkFixture() throws Exception {
+        String rawJson;
+        try (InputStream in = getClass().getResourceAsStream("/slh-dsa/slh_dsa_sha2_128s_vectors.json")) {
+            assertNotNull(in, "Missing shared cross-SDK fixture /slh-dsa/slh_dsa_sha2_128s_vectors.json");
+            rawJson = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        JsonObject root = JsonParser.parseString(rawJson).getAsJsonObject();
+
+        assertEquals("slh-dsa-sha2-128s", root.get("scheme").getAsString());
+        assertEquals(AnyPublicKey.VARIANT_SLH_DSA_SHA2_128S, root.get("any_public_key_variant").getAsInt());
+        assertEquals(AnySignature.VARIANT_SLH_DSA_SHA2_128S, root.get("any_signature_variant").getAsInt());
+        assertEquals(SingleKeyAuthenticator.VARIANT_SINGLE_KEY, root.get("single_key_scheme").getAsInt());
+
+        // 1. Seed vector: 0x00..0x2f -> public key -> BCS(AnyPublicKey) -> auth key / address
+        JsonObject seedVec = root.getAsJsonObject("seed_vector");
+        SlhDsaSha2128sPrivateKey seedPriv = SlhDsaSha2128sPrivateKey.fromHex(seedVec.get("seed_hex").getAsString());
+        assertEquals(seedVec.get("aip80_private_key").getAsString(), seedPriv.toAIP80String());
+        assertEquals(seedPriv, SlhDsaSha2128sPrivateKey.fromHex(seedVec.get("aip80_private_key").getAsString(), true));
+        SlhDsaSha2128sPublicKey seedPub = seedPriv.publicKey();
+        assertEquals(seedVec.get("public_key_hex").getAsString(), seedPub.toHexString());
+        assertEquals(seedVec.get("bcs_any_public_key_hex").getAsString(), new AnyPublicKey(seedPub).bcsToHex());
+        assertEquals(seedVec.get("auth_key_hex").getAsString(), seedPub.authKey().toHexString());
+        assertEquals(seedVec.get("address").getAsString(), seedPub.accountAddress().toString());
+
+        // 2. Mnemonic vector: mnemonic + m/44'/637'/0'/0'/0' -> derived seed -> pubkey -> BCS(AnyPublicKey) -> address
+        JsonObject mnemonicVec = root.getAsJsonObject("mnemonic_vector");
+        String mnemonic = mnemonicVec.get("mnemonic").getAsString();
+        String path = mnemonicVec.get("path").getAsString();
+        SlhDsaSha2128sAccount derivedAccount = SlhDsaSha2128sAccount.createFromDerivationPath(path, mnemonic);
+        assertEquals(mnemonicVec.get("seed_hex").getAsString(), derivedAccount.getPrivateKey().toHexString());
+        assertEquals(mnemonicVec.get("public_key_hex").getAsString(), derivedAccount.getPublicKey().toHexString());
+        assertEquals(mnemonicVec.get("bcs_any_public_key_hex").getAsString(),
+                new AnyPublicKey(derivedAccount.getPublicKey()).bcsToHex());
+        assertEquals(mnemonicVec.get("auth_key_hex").getAsString(),
+                derivedAccount.getPublicKey().authKey().toHexString());
+        assertEquals(mnemonicVec.get("address").getAsString(), derivedAccount.getAccountAddress().toString());
+
+        // 3. Deterministic signature vector over fixed message
+        JsonObject sigVec = root.getAsJsonObject("signature_vector");
+        byte[] messageUtf8 = sigVec.get("message_utf8").getAsString().getBytes(StandardCharsets.UTF_8);
+        byte[] messageHex = HexUtils.hexToBytes(sigVec.get("message_hex").getAsString());
+        assertArrayEquals(messageUtf8, messageHex);
+
+        SlhDsaSha2128sPrivateKey sigPriv = SlhDsaSha2128sPrivateKey.fromHex(sigVec.get("seed_hex").getAsString());
+        assertEquals(sigVec.get("public_key_hex").getAsString(), sigPriv.publicKey().toHexString());
+
+        String expectedSigHex = sigVec.get("deterministic_signature_hex").getAsString();
+        SlhDsaSha2128sSignature actualSig = sigPriv.sign(messageUtf8);
+        assertEquals(expectedSigHex, actualSig.toHexString());
+
+        byte[] sha256 = MessageDigest.getInstance("SHA-256").digest(actualSig.toBytes());
+        assertEquals(sigVec.get("deterministic_signature_sha256_hex").getAsString(), HexUtils.bytesToHex(sha256));
+        assertTrue(sigPriv.publicKey().verifySignature(messageUtf8, SlhDsaSha2128sSignature.fromHex(expectedSigHex)));
     }
 
     @Test

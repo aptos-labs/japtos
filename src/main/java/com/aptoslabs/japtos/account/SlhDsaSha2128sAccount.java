@@ -55,7 +55,10 @@ public class SlhDsaSha2128sAccount extends Account {
         return fromPrivateKey(SlhDsaSha2128sPrivateKey.fromHex(privateKeyHex));
     }
 
-    /** Derives an SLH-DSA-SHA2-128s account from a hardened derivation path and mnemonic. */
+    /**
+     * Derives an SLH-DSA-SHA2-128s account from an Aptos BIP44 hardened derivation path
+     * ({@code m/44'/637'/a'/c'/i'}) and mnemonic.
+     */
     public static SlhDsaSha2128sAccount createFromDerivationPath(String path, String mnemonic) {
         return fromPrivateKey(SlhDsaSha2128sPrivateKey.fromDerivationPath(path, mnemonic));
     }
@@ -106,7 +109,7 @@ public class SlhDsaSha2128sAccount extends Account {
     }
 
     public String getPrivateKeyHex() {
-        return privateKey.toString();
+        return privateKey.toAIP80String();
     }
 
     public String getPublicKeyHex() {

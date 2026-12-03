@@ -3,8 +3,10 @@ package com.aptoslabs.japtos.core.crypto;
 import com.aptoslabs.japtos.bcs.Deserializer;
 import com.aptoslabs.japtos.bcs.Serializable;
 import com.aptoslabs.japtos.bcs.Serializer;
+import com.aptoslabs.japtos.utils.HexUtils;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -50,8 +52,16 @@ public class AnySignature implements Serializable {
     public static AnySignature deserialize(Deserializer deserializer) throws IOException {
         int variant = deserializer.deserializeUleb128AsU32();
         switch (variant) {
-            case VARIANT_ED25519:
-                return new AnySignature(Signature.fromBytes(deserializer.deserializeBytes()), variant);
+            case VARIANT_ED25519: {
+                int length = deserializer.deserializeUleb128AsU32();
+                if (length != Signature.LENGTH) {
+                    throw new IOException("Invalid Ed25519 signature length: expected "
+                            + Signature.LENGTH + ", got " + length);
+                }
+                return new AnySignature(
+                        Signature.fromBytes(deserializer.deserializeFixedBytes(Signature.LENGTH)),
+                        variant);
+            }
             case VARIANT_SLH_DSA_SHA2_128S:
                 return new AnySignature(SlhDsaSha2128sSignature.deserialize(deserializer), variant);
             default:
@@ -83,6 +93,12 @@ public class AnySignature implements Serializable {
 
     @Override
     public String toString() {
-        return "AnySignature{variant=" + variant + ", signature=" + signature + '}';
+        byte[] bytes = signature.toBytes();
+        String preview = bytes.length <= 16
+                ? "0x" + HexUtils.bytesToHex(bytes)
+                : "0x" + HexUtils.bytesToHex(Arrays.copyOf(bytes, 8))
+                        + "..."
+                        + HexUtils.bytesToHex(Arrays.copyOfRange(bytes, bytes.length - 8, bytes.length));
+        return "AnySignature{variant=" + variant + ", length=" + bytes.length + ", signature=" + preview + '}';
     }
 }
