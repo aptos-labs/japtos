@@ -143,7 +143,7 @@ public class Ed25519Account extends Account {
      * Get private key as hex string
      */
     public String getPrivateKeyHex() {
-        return privateKey.toString();
+        return "0x" + privateKey.toHexString();
     }
 
     /**

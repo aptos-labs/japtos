@@ -123,7 +123,7 @@ public class SingleKeyAccount extends Account {
      * @return the private key as a hex string
      */
     public String getPrivateKeyHex() {
-        return privateKey.toString();
+        return "0x" + privateKey.toHexString();
     }
 
     /**

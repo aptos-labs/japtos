@@ -179,15 +179,17 @@ public class Ed25519PrivateKey {
     }
 
     /**
-     * Returns the private key as a hexadecimal string with '0x' prefix.
+     * Returns a redacted description of this key.
      *
-     * <p>This method provides a blockchain-standard representation of the
-     * private key with the '0x' prefix indicating hexadecimal format.</p>
+     * <p>The key material is deliberately not included so that it cannot leak through
+     * logging or string concatenation. Use {@link #toHexString()} (or
+     * {@code "0x" + toHexString()}) to export the key explicitly.</p>
      *
-     * @return the private key as a hex string with '0x' prefix
+     * @return a redacted placeholder string
      */
+    @Override
     public String toString() {
-        return "0x" + toHexString();
+        return "Ed25519PrivateKey{<redacted>}";
     }
 
     /**

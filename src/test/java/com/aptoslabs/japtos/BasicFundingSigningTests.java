@@ -72,11 +72,11 @@ public class BasicFundingSigningTests {
         Ed25519Account newAccount = Account.generate();
         Logger.info("   Generated account: " + newAccount.getAccountAddress());
         Logger.info("   Public key: " + newAccount.getPublicKey().toString());
-        Logger.info("   Private key: " + newAccount.getPrivateKey().toString());
+        Logger.info("   Private key: " + newAccount.getPrivateKeyHex());
 
         assertNotNull(newAccount.getAccountAddress());
         assertNotNull(newAccount.getPublicKey().toString());
-        assertNotNull(newAccount.getPrivateKey().toString());
+        assertNotNull(newAccount.getPrivateKeyHex());
 
         Logger.info("   Account generation successful");
     }

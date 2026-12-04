@@ -67,7 +67,7 @@ class Ed25519KeyTest {
     void privateKeyConversions() {
         Ed25519PrivateKey priv = Ed25519PrivateKey.fromHex(PRIV_HEX);
         assertEquals(PRIV_HEX, priv.toHexString());
-        assertEquals("0x" + PRIV_HEX, priv.toString());
+        assertEquals("Ed25519PrivateKey{<redacted>}", priv.toString());
         assertArrayEquals(HexUtils.hexToBytes(PRIV_HEX), priv.toBytes());
         assertThrows(IllegalArgumentException.class, () -> Ed25519PrivateKey.fromBytes(new byte[31]));
 
