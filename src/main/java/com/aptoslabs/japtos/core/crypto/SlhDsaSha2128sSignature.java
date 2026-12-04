@@ -3,7 +3,6 @@ package com.aptoslabs.japtos.core.crypto;
 import com.aptoslabs.japtos.bcs.Deserializer;
 import com.aptoslabs.japtos.bcs.Serializable;
 import com.aptoslabs.japtos.bcs.Serializer;
-import com.aptoslabs.japtos.utils.HexUtils;
 
 import java.io.IOException;
 
@@ -18,6 +17,7 @@ import java.io.IOException;
  */
 public class SlhDsaSha2128sSignature extends Signature implements Serializable {
     public static final int LENGTH = 7856;
+    public static final String AIP80_PREFIX = "slh-dsa-sha2-128s-sig-";
 
     private SlhDsaSha2128sSignature(byte[] signature) {
         super(signature, LENGTH);
@@ -27,11 +27,27 @@ public class SlhDsaSha2128sSignature extends Signature implements Serializable {
         return new SlhDsaSha2128sSignature(signature);
     }
 
+    /**
+     * Parses a signature from raw hex (with optional {@code 0x}) or AIP-80 format
+     * ({@code slh-dsa-sha2-128s-sig-0x<hex>}).
+     */
     public static SlhDsaSha2128sSignature fromHex(String hex) {
-        if (hex == null) {
-            throw new IllegalArgumentException("Signature hex string cannot be null");
-        }
-        return fromBytes(HexUtils.hexToBytes(hex));
+        return fromHex(hex, false);
+    }
+
+    /**
+     * Parses a signature from a hex or AIP-80 string.
+     *
+     * @param hex    the signature string
+     * @param strict if {@code true}, requires the AIP-80 prefix ({@code slh-dsa-sha2-128s-sig-0x...})
+     */
+    public static SlhDsaSha2128sSignature fromHex(String hex, boolean strict) {
+        return fromBytes(SlhDsaAip80.parse(hex, AIP80_PREFIX, strict, "Signature", "signature"));
+    }
+
+    /** AIP-80 form: {@code slh-dsa-sha2-128s-sig-0x<15712 hex chars>}. */
+    public String toAIP80String() {
+        return SlhDsaAip80.format(AIP80_PREFIX, toBytes());
     }
 
     @Override
