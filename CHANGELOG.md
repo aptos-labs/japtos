@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   zeroes the stored seeds and BouncyCastle's internal secret key. Temporary seed copies are
   wiped after use; `equals` is constant-time and `hashCode` is derived from the public key.
 - `SlhDsaSha2128sAccount.getPrivateKeyAIP80String()`.
+- `MultiKeyPublicKey` (scheme 3, `vector<AnyPublicKey> || u8 threshold`) and
+  `MultiKeyAccount.getMultiKeyPublicKey()`, which returns the account's actual public key.
 
 ### Changed
 - **Breaking:** `Ed25519PrivateKey.toString()` now returns `Ed25519PrivateKey{<redacted>}`
@@ -44,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adopted the Aptos Innovation-Enabling Source Code License (replacing Apache License 2.0).
   Added a top-level `LICENSE` file, bundled it into the published jar, and updated the
   `pom.xml` license metadata.
+
+### Deprecated
+- `MultiKeyAccount.getPublicKey()` returns only the first Ed25519 key (and throws when there is
+  none); use `getMultiKeyPublicKey()` or `getPublicKeys()`.
 
 ### Fixed
 - `SingleKeyAccount.signTransaction` now signs `sha3_256("APTOS::RawTransaction") || BCS(txn)`

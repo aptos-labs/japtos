@@ -6,6 +6,7 @@ import com.aptoslabs.japtos.core.AuthenticationKey;
 import com.aptoslabs.japtos.core.crypto.AnyPublicKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PrivateKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MultiKeyPublicKey;
 import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
@@ -181,6 +182,18 @@ public class MultiKeyAccount extends Account {
         return key instanceof AnyPublicKey ? ((AnyPublicKey) key).getPublicKey() : key;
     }
 
+    /**
+     * Returns the first Ed25519 key in this account's key list.
+     *
+     * <p>This is <em>not</em> the account's public key: a MultiKey account is controlled by the
+     * whole K-of-N {@link MultiKeyPublicKey}, and its key list may contain no Ed25519 key at all.</p>
+     *
+     * @return the first Ed25519 key in {@link #getPublicKeys()}
+     * @throws IllegalStateException if the account has no Ed25519 key
+     * @deprecated Use {@link #getMultiKeyPublicKey()} for the account's public key, or
+     *             {@link #getPublicKeys()} for the individual keys.
+     */
+    @Deprecated
     @Override
     public Ed25519PublicKey getPublicKey() {
         // Return the first Ed25519 public key found
@@ -191,6 +204,16 @@ public class MultiKeyAccount extends Account {
         }
         // If no Ed25519 key found, throw exception
         throw new IllegalStateException("No Ed25519PublicKey found in MultiKeyAccount");
+    }
+
+    /**
+     * Returns the account's K-of-N MultiKey public key (authentication scheme 3), whose
+     * authentication key is this account's address.
+     *
+     * @return the MultiKey public key over {@link #getPublicKeys()} and {@link #getThreshold()}
+     */
+    public MultiKeyPublicKey getMultiKeyPublicKey() {
+        return new MultiKeyPublicKey(publicKeys, threshold);
     }
 
     @Override
