@@ -16,8 +16,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SlhDsaSha2128sAccount` and scheme-aware `Account` factories, and AIP-80
   private-key strings (`slh-dsa-sha2-128s-priv-`). Mnemonic key derivation is
   deferred until finalized.
+- `MultiKeyAccount` accepts `SlhDsaSha2128sAccount` (and `SingleKeyAccount`) signers
+  alongside `Ed25519Account`, emitting `AnySignature` variant 4 for SLH-DSA signers.
+  New `MultiKeyAccount.getSigners()`.
+- AIP-80 strings for SLH-DSA-SHA2-128s public keys (`slh-dsa-sha2-128s-pub-`) and
+  signatures (`slh-dsa-sha2-128s-sig-`): `toAIP80String()` and `fromHex(String, boolean strict)`,
+  with the same strict/lenient rules as private keys.
+- `SlhDsaSha2128sPrivateKey` implements `javax.security.auth.Destroyable`; `destroy()`
+  zeroes the stored seeds and BouncyCastle's internal secret key. Temporary seed copies are
+  wiped after use; `equals` is constant-time and `hashCode` is derived from the public key.
+- `SlhDsaSha2128sAccount.getPrivateKeyAIP80String()`.
 
 ### Changed
+- **Breaking:** `Ed25519PrivateKey.toString()` now returns `Ed25519PrivateKey{<redacted>}`
+  instead of the `0x`-prefixed key hex, so keys no longer leak through logging or string
+  concatenation. Use `toHexString()` (or `Ed25519Account.getPrivateKeyHex()`) to export a key.
+- `SlhDsaSha2128sAccount.getPrivateKeyHex()` now returns raw `0x`-prefixed hex, matching
+  `Ed25519Account.getPrivateKeyHex()`; use `getPrivateKeyAIP80String()` for the AIP-80 form.
+- `MultiKeyAccount.signWithAuthenticator` / `signTransactionWithAuthenticator` now sign with
+  every signer (previously only the first, which produced an authenticator whose signature
+  count did not match its bitmap when there was more than one signer).
 - Updated Maven dependencies and plugins to their latest stable versions, including
   JUnit 5.11.0 → 6.1.3 (major; requires Java 17, which the SDK already targets),
   Gson 2.15.0, BouncyCastle 1.87, SLF4J 2.0.20, and Mockito 5.24.0. OkHttp is

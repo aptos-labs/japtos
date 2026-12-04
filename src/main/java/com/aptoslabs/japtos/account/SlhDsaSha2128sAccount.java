@@ -20,9 +20,20 @@ import java.nio.charset.StandardCharsets;
  * {@link com.aptoslabs.japtos.core.crypto.AnyPublicKey} wrapping (variant 5).
  * Signing produces a {@link SingleKeyAuthenticator}; when placed in a
  * {@link com.aptoslabs.japtos.transaction.SignedTransaction} it is wrapped in
- * TransactionAuthenticator SingleSender (variant 4), so single-sender,
- * multi-agent, and fee-payer flows accepting an {@link AccountAuthenticator}
- * work unchanged.</p>
+ * TransactionAuthenticator SingleSender (variant 4).</p>
+ *
+ * <p>{@link #signTransaction(RawTransaction)} and
+ * {@link #signTransactionWithAuthenticator(RawTransaction)} sign the single-sender
+ * signing message {@code sha3_256("APTOS::RawTransaction") || BCS(RawTransaction)}.
+ * They must not be used for fee-payer or multi-agent transactions, whose signing
+ * message is {@code sha3_256("APTOS::RawTransactionWithData") || BCS(RawTransactionWithData)}.
+ * As with {@link Ed25519Account}, sign those by building the message yourself (e.g. from
+ * {@link com.aptoslabs.japtos.transaction.FeePayerRawTransaction#bcsToBytes()}) and
+ * passing it to {@link #signWithAuthenticator(byte[])}.</p>
+ *
+ * <p>Usage requires the on-chain feature flag {@code SLH_DSA_SHA2_128S_SIGNATURE} (107).
+ * SLH-DSA-SHA2-128s signing is slow (roughly 0.2&ndash;1&nbsp;s per signature on a typical
+ * JVM) and signatures are 7,856 bytes.</p>
  */
 public class SlhDsaSha2128sAccount extends Account {
     private final SlhDsaSha2128sPrivateKey privateKey;
@@ -100,7 +111,17 @@ public class SlhDsaSha2128sAccount extends Account {
         return privateKey;
     }
 
+    /**
+     * Returns the 48-byte private key seed material as raw {@code 0x}-prefixed hex,
+     * matching {@link Ed25519Account#getPrivateKeyHex()}. Use
+     * {@link #getPrivateKeyAIP80String()} for the AIP-80 form.
+     */
     public String getPrivateKeyHex() {
+        return "0x" + privateKey.toHexString();
+    }
+
+    /** Returns the private key in AIP-80 form ({@code slh-dsa-sha2-128s-priv-0x<hex>}). */
+    public String getPrivateKeyAIP80String() {
         return privateKey.toAIP80String();
     }
 

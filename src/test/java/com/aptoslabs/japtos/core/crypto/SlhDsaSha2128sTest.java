@@ -286,7 +286,8 @@ class SlhDsaSha2128sTest {
         assertEquals(EXPECTED_AUTH_KEY, account.getAccountAddress().toHexString());
         assertEquals(Account.SigningScheme.SLH_DSA_SHA2_128S, account.getSigningScheme());
         assertEquals(fixedKey(), account.getPrivateKey());
-        assertEquals(fixedKey().toAIP80String(), account.getPrivateKeyHex());
+        assertEquals("0x" + SEED_48, account.getPrivateKeyHex());
+        assertEquals(fixedKey().toAIP80String(), account.getPrivateKeyAIP80String());
         assertEquals(fixedKey().publicKey().toString(), account.getPublicKeyHex());
         assertTrue(account.toString().contains("SlhDsaSha2128sAccount"));
 

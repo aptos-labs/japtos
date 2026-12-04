@@ -274,9 +274,23 @@ SlhDsaSha2128sAccount pqAccount = SlhDsaSha2128sAccount.create();
 Account sameScheme = Account.generate(Account.SigningScheme.SLH_DSA_SHA2_128S);
 
 // Import from an AIP-80 private key string ("slh-dsa-sha2-128s-priv-0x..."):
-SlhDsaSha2128sPrivateKey key = SlhDsaSha2128sPrivateKey.fromHex(pqAccount.getPrivateKeyHex(), true);
+SlhDsaSha2128sPrivateKey key = SlhDsaSha2128sPrivateKey.fromHex(pqAccount.getPrivateKeyAIP80String(), true);
 SlhDsaSha2128sAccount imported = SlhDsaSha2128sAccount.fromPrivateKey(key);
+
+// Zero the secret seeds once the key is no longer needed:
+key.destroy();
 ```
+
+Notes on SLH-DSA-SHA2-128s:
+
+- Transactions from these accounts are only accepted once the on-chain feature flag
+  `SLH_DSA_SHA2_128S_SIGNATURE` (107) is enabled on the target network.
+- Signing is slow (roughly 0.2–1 s per signature on a typical JVM) and signatures are
+  7,856 bytes, so avoid signing on latency-sensitive threads (e.g. an Android UI thread).
+- Supported via SingleKey accounts and as signers of a `MultiKeyAccount`.
+- `signTransaction` uses the single-sender signing message; for fee-payer or multi-agent
+  transactions, sign `sha3_256("APTOS::RawTransactionWithData") || BCS(FeePayerRawTransaction)`
+  with `signWithAuthenticator`, as for Ed25519.
 
 ### Hierarchical Deterministic Wallets
 
