@@ -286,7 +286,8 @@ class SlhDsaSha2128sTest {
         assertEquals(EXPECTED_AUTH_KEY, account.getAccountAddress().toHexString());
         assertEquals(Account.SigningScheme.SLH_DSA_SHA2_128S, account.getSigningScheme());
         assertEquals(fixedKey(), account.getPrivateKey());
-        assertEquals(fixedKey().toAIP80String(), account.getPrivateKeyHex());
+        assertEquals("0x" + SEED_48, account.getPrivateKeyHex());
+        assertEquals(fixedKey().toAIP80String(), account.getPrivateKeyAIP80String());
         assertEquals(fixedKey().publicKey().toString(), account.getPublicKeyHex());
         assertTrue(account.toString().contains("SlhDsaSha2128sAccount"));
 
@@ -429,7 +430,7 @@ class SlhDsaSha2128sTest {
         auth.serialize(serializer);
         byte[] bytes = serializer.toByteArray();
 
-        // Parse back the BCS wire layout: variant(3) | vec<AnyPublicKey>(2) | threshold(1) | vec<AnySignature>(1) | bitmap(4)
+        // Parse back the BCS wire layout: variant(3) | vec<AnyPublicKey>(2) | threshold(1) | vec<AnySignature>(1) | bitmap(1)
         Deserializer d = new Deserializer(bytes);
         assertEquals(3, d.deserializeUleb128AsU32());
         assertEquals(2, d.deserializeUleb128AsU32());
@@ -446,8 +447,8 @@ class SlhDsaSha2128sTest {
         AnySignature decodedSlhSig = AnySignature.deserialize(d);
         assertEquals(AnySignature.VARIANT_SLH_DSA_SHA2_128S, decodedSlhSig.getVariant());
         assertTrue(slhAccount.verifySignature(msg, decodedSlhSig.getSignature()));
-        // Bitmap: bit 1 set (MSB-first => 0x40 0x00 0x00 0x00)
-        assertArrayEquals(new byte[]{0x40, 0x00, 0x00, 0x00}, d.deserializeBytes());
+        // Bitmap: ceil(2 keys / 8) = 1 byte, bit 1 set (MSB-first => 0x40)
+        assertArrayEquals(new byte[]{0x40}, d.deserializeBytes());
         assertEquals(0, d.remaining());
     }
 

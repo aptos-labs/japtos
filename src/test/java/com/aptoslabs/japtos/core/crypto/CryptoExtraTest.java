@@ -38,12 +38,7 @@ class CryptoExtraTest {
         assertEquals(AnyPublicKey.VARIANT_ED25519, serialized[0]);
         assertEquals(0x20, serialized[1]); // length prefix from Ed25519PublicKey.serialize
 
-        // Ed25519PublicKey.deserialize reads a fixed (non-prefixed) 32-byte key, so build the
-        // matching fixed encoding: variant byte followed by the raw 32 key bytes.
-        Serializer fixed = new Serializer();
-        fixed.serializeU32AsUleb128(AnyPublicKey.VARIANT_ED25519);
-        fixed.serializeFixedBytes(ed.toBytes());
-        AnyPublicKey restored = AnyPublicKey.deserialize(new Deserializer(fixed.toByteArray()));
+        AnyPublicKey restored = AnyPublicKey.deserialize(new Deserializer(serialized));
         assertEquals(AnyPublicKey.VARIANT_ED25519, restored.getVariant());
         assertArrayEquals(ed.toBytes(), restored.toBytes());
     }

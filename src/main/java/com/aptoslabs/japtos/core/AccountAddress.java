@@ -33,9 +33,11 @@ import java.util.Arrays;
  *
  * <p>Example usage:</p>
  * <pre>{@code
- * // Create from hex string
+ * // Create from hex string (AIP-40: special addresses 0x0-0xf may be short,
+ * // all others must be the full 64 hex characters)
  * AccountAddress addr1 = AccountAddress.fromHex("0x1");
- * AccountAddress addr2 = AccountAddress.fromHex("a1b2c3d4e5f67890...");
+ * AccountAddress addr2 = AccountAddress.fromHex("a1b2c3d4e5f67890...");   // 64 hex chars
+ * AccountAddress addr4 = AccountAddress.fromHexRelaxed("0xb0b");         // left-padded
  *
  * // Create from byte array
  * byte[] addressBytes = // ... 32-byte array
@@ -82,24 +84,84 @@ public class AccountAddress {
     }
 
     /**
-     * Creates an AccountAddress from a hexadecimal string.
+     * Creates an AccountAddress from a hexadecimal string, following AIP-40.
      *
-     * <p>The hex string can optionally start with '0x' prefix, which will be
-     * automatically stripped. The hex string must represent exactly 32 bytes
-     * (64 hex characters after prefix removal). Leading zeros must be included
-     * to reach the full 32-byte length.</p>
+     * <p>The optional {@code 0x}/{@code 0X} prefix is stripped. Accepted forms:</p>
+     * <ul>
+     *   <li>the long form: exactly 64 hex characters (32 bytes, leading zeros included), for
+     *       any address;</li>
+     *   <li>the short form of a special address {@code 0x0}&ndash;{@code 0xf}: a single hex
+     *       character, e.g. {@code "0x1"}, which is left-padded with zeros.</li>
+     * </ul>
+     *
+     * <p>Other short forms (e.g. {@code "0xb0b"} or {@code "0x01"}) are rejected, because a
+     * truncated non-special address is usually a copy/paste error. Use
+     * {@link #fromHexRelaxed(String)} to left-pad any address of 1&ndash;64 hex characters.</p>
      *
      * @param hex the hexadecimal representation of the address
      * @return a new AccountAddress instance
-     * @throws IllegalArgumentException if the hex string doesn't represent 32 bytes
-     * @throws NumberFormatException    if the string contains invalid hex characters
+     * @throws IllegalArgumentException if the string is not a 64-character address or the short
+     *                                  form of a special address, or contains invalid hex characters
      */
     public static AccountAddress fromHex(String hex) {
-        if (hex.startsWith("0x")) {
-            hex = hex.substring(2);
+        String digits = stripPrefix(hex);
+        if (digits.length() == LENGTH * 2) {
+            return fromBytes(HexUtils.hexToBytes(digits));
         }
-        byte[] bytes = HexUtils.hexToBytes(hex);
-        return fromBytes(bytes);
+        if (digits.length() == 1) {
+            return fromBytes(HexUtils.hexToBytes(leftPad(digits)));
+        }
+        throw new IllegalArgumentException("Account address '" + hex + "' must be 64 hex characters"
+                + " (32 bytes, leading zeros included); only special addresses 0x0-0xf may use the short"
+                + " form. Use AccountAddress.fromHexRelaxed to left-pad a short address.");
+    }
+
+    /**
+     * Creates an AccountAddress from a hexadecimal string of 1&ndash;64 hex characters,
+     * left-padding it with zeros to 32 bytes (AIP-40 "relaxed" parsing, like
+     * {@code AccountAddress.fromString(s, { maxMissingChars: 63 })} in the TypeScript SDK).
+     *
+     * <p>For example {@code fromHexRelaxed("0xb0b")} is
+     * {@code 0x0000...0b0b}. Prefer {@link #fromHex(String)} for user-supplied input.</p>
+     *
+     * @param hex the hexadecimal representation of the address, optionally {@code 0x}-prefixed
+     * @return a new AccountAddress instance
+     * @throws IllegalArgumentException if the string is empty, longer than 64 hex characters, or
+     *                                  contains invalid hex characters
+     */
+    public static AccountAddress fromHexRelaxed(String hex) {
+        String digits = stripPrefix(hex);
+        if (digits.isEmpty() || digits.length() > LENGTH * 2) {
+            throw new IllegalArgumentException("Account address '" + hex
+                    + "' must have between 1 and 64 hex characters");
+        }
+        return fromBytes(HexUtils.hexToBytes(leftPad(digits)));
+    }
+
+    private static String stripPrefix(String hex) {
+        if (hex == null) {
+            throw new IllegalArgumentException("Account address hex cannot be null");
+        }
+        return hex.startsWith("0x") || hex.startsWith("0X") ? hex.substring(2) : hex;
+    }
+
+    private static String leftPad(String digits) {
+        return "0".repeat(LENGTH * 2 - digits.length()) + digits;
+    }
+
+    /**
+     * Returns whether this is a special address (AIP-40): {@code 0x0} through {@code 0xf},
+     * i.e. the first 31 bytes are zero and the last byte is below {@code 0x10}.
+     *
+     * @return true for {@code 0x0}&ndash;{@code 0xf}
+     */
+    public boolean isSpecial() {
+        for (int i = 0; i < LENGTH - 1; i++) {
+            if (address[i] != 0) {
+                return false;
+            }
+        }
+        return (address[LENGTH - 1] & 0xff) < 0x10;
     }
 
     /**

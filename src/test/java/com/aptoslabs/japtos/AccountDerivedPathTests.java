@@ -71,7 +71,7 @@ class AccountDerivedPathTests {
 
         // Validate the derived keys match the expected values from TypeScript SDK
         String actualPublicKey = account.getPublicKey().toString();
-        String actualPrivateKey = account.getPrivateKey().toString();
+        String actualPrivateKey = account.getPrivateKeyHex();
 
         Logger.info("Expected public key:  " + EXPECTED_PUBLIC_KEY);
         Logger.info("Actual public key:    " + actualPublicKey);
@@ -105,7 +105,7 @@ class AccountDerivedPathTests {
         Ed25519PrivateKey privateKey = Ed25519PrivateKey.fromDerivationPath(DERIVATION_PATH, TEST_MNEMONIC);
 
         assertNotNull(privateKey, "Derived private key should not be null");
-        assertEquals(EXPECTED_PRIVATE_KEY, privateKey.toString(),
+        assertEquals(EXPECTED_PRIVATE_KEY, "0x" + privateKey.toHexString(),
                 "Private key should match expected value");
 
         // Verify public key derivation
@@ -198,14 +198,14 @@ class AccountDerivedPathTests {
         Ed25519Account account3 = Account.fromDerivationPath(DERIVATION_PATH, TEST_MNEMONIC);
 
         // All accounts should be identical
-        assertEquals(account1.getPrivateKey().toString(), account2.getPrivateKey().toString(),
+        assertEquals(account1.getPrivateKeyHex(), account2.getPrivateKeyHex(),
                 "Private keys should be identical for same path and mnemonic");
         assertEquals(account1.getPublicKey().toString(), account2.getPublicKey().toString(),
                 "Public keys should be identical for same path and mnemonic");
         assertEquals(account1.getAccountAddress().toString(), account2.getAccountAddress().toString(),
                 "Account addresses should be identical for same path and mnemonic");
 
-        assertEquals(account1.getPrivateKey().toString(), account3.getPrivateKey().toString(),
+        assertEquals(account1.getPrivateKeyHex(), account3.getPrivateKeyHex(),
                 "Private keys should be identical for same path and mnemonic (third derivation)");
         assertEquals(account1.getPublicKey().toString(), account3.getPublicKey().toString(),
                 "Public keys should be identical for same path and mnemonic (third derivation)");

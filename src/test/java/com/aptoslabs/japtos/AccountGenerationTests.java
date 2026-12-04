@@ -56,13 +56,13 @@ public class AccountGenerationTests {
     @Test
     public void testAccountFromPrivateKey() {
         Ed25519Account originalAccount = Account.generate();
-        String privateKeyHex = originalAccount.getPrivateKey().toString();
+        String privateKeyHex = originalAccount.getPrivateKeyHex();
 
         Ed25519Account restoredAccount = Ed25519Account.fromPrivateKey(Ed25519PrivateKey.fromHex(privateKeyHex));
 
         assertEquals(originalAccount.getAccountAddress(), restoredAccount.getAccountAddress());
         assertEquals(originalAccount.getPublicKey().toString(), restoredAccount.getPublicKey().toString());
-        assertEquals(originalAccount.getPrivateKey().toString(), restoredAccount.getPrivateKey().toString());
+        assertEquals(originalAccount.getPrivateKeyHex(), restoredAccount.getPrivateKeyHex());
     }
 
     /**

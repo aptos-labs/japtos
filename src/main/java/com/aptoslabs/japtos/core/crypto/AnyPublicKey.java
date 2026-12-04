@@ -75,6 +75,12 @@ public class AnyPublicKey implements PublicKey, Serializable {
             case VARIANT_SLH_DSA_SHA2_128S:
                 publicKey = SlhDsaSha2128sPublicKey.deserialize(deserializer);
                 break;
+            case VARIANT_SECP256K1:
+                throw new IOException("AnyPublicKey variant 1 (Secp256k1Ecdsa) is not supported by this SDK");
+            case VARIANT_SECP256R1:
+                throw new IOException("AnyPublicKey variant 2 (Secp256r1Ecdsa) is not supported by this SDK");
+            case VARIANT_FEDERATED_KEYLESS:
+                throw new IOException("AnyPublicKey variant 4 (FederatedKeyless) is not supported by this SDK");
             default:
                 throw new IOException("Unknown variant index for AnyPublicKey: " + variant
                         + ". Ensure the corresponding signature-scheme support is available.");

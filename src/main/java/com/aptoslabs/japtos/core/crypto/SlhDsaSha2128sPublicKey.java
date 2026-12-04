@@ -29,6 +29,7 @@ import java.util.Arrays;
  */
 public class SlhDsaSha2128sPublicKey implements PublicKey, Serializable {
     public static final int LENGTH = 32;
+    public static final String AIP80_PREFIX = "slh-dsa-sha2-128s-pub-";
     /** Signing-scheme byte for SingleKey authentication keys. */
     static final byte SINGLE_KEY_SCHEME = 2;
 
@@ -47,11 +48,27 @@ public class SlhDsaSha2128sPublicKey implements PublicKey, Serializable {
         return new SlhDsaSha2128sPublicKey(key);
     }
 
+    /**
+     * Parses a public key from raw hex (with optional {@code 0x}) or AIP-80 format
+     * ({@code slh-dsa-sha2-128s-pub-0x<hex>}).
+     */
     public static SlhDsaSha2128sPublicKey fromHex(String hex) {
-        if (hex == null) {
-            throw new IllegalArgumentException("PublicKey hex string cannot be null");
-        }
-        return fromBytes(HexUtils.hexToBytes(hex));
+        return fromHex(hex, false);
+    }
+
+    /**
+     * Parses a public key from a hex or AIP-80 string.
+     *
+     * @param hex    the public key string
+     * @param strict if {@code true}, requires the AIP-80 prefix ({@code slh-dsa-sha2-128s-pub-0x...})
+     */
+    public static SlhDsaSha2128sPublicKey fromHex(String hex, boolean strict) {
+        return fromBytes(SlhDsaAip80.parse(hex, AIP80_PREFIX, strict, "PublicKey", "public key"));
+    }
+
+    /** AIP-80 form, e.g. {@code slh-dsa-sha2-128s-pub-0x<64 hex chars>}. */
+    public String toAIP80String() {
+        return SlhDsaAip80.format(AIP80_PREFIX, key);
     }
 
     @Override

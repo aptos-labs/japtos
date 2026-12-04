@@ -14,6 +14,15 @@ server (Java 17+) and on **Android** (API 26+). It provides account management, 
 multi-signature cryptography, BIP39/BIP44 hierarchical deterministic wallets, BCS
 serialization, a REST client, and gas-sponsored (fee payer) transactions.
 
+> [!WARNING]
+> **Breaking change (unreleased):** `SingleKeyAccount` now uses the on-chain SingleKey scheme
+> (AccountAuthenticator variant 2, address `sha3_256(BCS(AnyPublicKey) || 0x02)`), like the
+> TypeScript SDK. Previously it behaved like a legacy Ed25519 account, so **the address it derives
+> for a given key has changed**. If you created accounts with `SingleKeyAccount` (or
+> `Account.fromPrivateKey(new CreateAccountFromPrivateKeyArgs(key, null, false))`) and funded
+> the old address, use `Ed25519Account.fromPrivateKey(key)` or
+> `singleKeyAccount.toLegacyEd25519Account()` to keep controlling it. See [CHANGELOG](CHANGELOG.md).
+
 ## Table of Contents
 
 - [Requirements](#requirements)
@@ -31,6 +40,7 @@ serialization, a REST client, and gas-sponsored (fee payer) transactions.
   - [Message Signing](#message-signing)
   - [Move `Option` Parameters](#move-option-parameters)
   - [Gas Station (Sponsored Transactions)](#gas-station-sponsored-transactions)
+  - [Sponsored (fee-payer) and multi-agent transactions](#sponsored-fee-payer-and-multi-agent-transactions)
 - [Networks](#networks)
 - [API Reference](#api-reference)
 - [Building from Source](#building-from-source)
@@ -262,6 +272,22 @@ Ed25519Account account = Ed25519Account.fromPrivateKey(privateKey);
 Ed25519Account sameAccount = Ed25519Account.fromPrivateKeyHex("your_private_key_hex");
 ```
 
+The same Ed25519 key controls two different accounts, depending on the authentication scheme:
+
+```java
+import com.aptoslabs.japtos.account.SingleKeyAccount;
+
+// Legacy Ed25519 scheme: address = sha3_256(pk || 0x00), Ed25519 authenticator.
+Ed25519Account legacy = Ed25519Account.fromPrivateKey(privateKey);
+
+// SingleKey scheme (AIP-55; TS SDK SingleKeyAccount):
+// address = sha3_256(0x00 || 0x20 || pk || 0x02), SingleKey authenticator.
+SingleKeyAccount singleKey = SingleKeyAccount.fromPrivateKey(privateKey);
+
+// The legacy account for a SingleKeyAccount's key:
+Ed25519Account sameLegacy = singleKey.toLegacyEd25519Account();
+```
+
 Create a post-quantum SLH-DSA-SHA2-128s account (AIP-137):
 
 ```java
@@ -274,9 +300,23 @@ SlhDsaSha2128sAccount pqAccount = SlhDsaSha2128sAccount.create();
 Account sameScheme = Account.generate(Account.SigningScheme.SLH_DSA_SHA2_128S);
 
 // Import from an AIP-80 private key string ("slh-dsa-sha2-128s-priv-0x..."):
-SlhDsaSha2128sPrivateKey key = SlhDsaSha2128sPrivateKey.fromHex(pqAccount.getPrivateKeyHex(), true);
+SlhDsaSha2128sPrivateKey key = SlhDsaSha2128sPrivateKey.fromHex(pqAccount.getPrivateKeyAIP80String(), true);
 SlhDsaSha2128sAccount imported = SlhDsaSha2128sAccount.fromPrivateKey(key);
+
+// Zero the secret seeds once the key is no longer needed:
+key.destroy();
 ```
+
+Notes on SLH-DSA-SHA2-128s:
+
+- Transactions from these accounts are only accepted once the on-chain feature flag
+  `SLH_DSA_SHA2_128S_SIGNATURE` (107) is enabled on the target network.
+- Signing is slow (roughly 0.2–1 s per signature on a typical JVM) and signatures are
+  7,856 bytes, so avoid signing on latency-sensitive threads (e.g. an Android UI thread).
+- Supported via SingleKey accounts and as signers of a `MultiKeyAccount`.
+- `signTransaction` uses the single-sender signing message; for fee-payer or multi-agent
+  transactions, sign a `RawTransactionWithData` with `signTransactionWithAuthenticator`, as
+  for any other account (see [Sponsored transactions](#sponsored-fee-payer-and-multi-agent-transactions)).
 
 ### Hierarchical Deterministic Wallets
 
@@ -382,9 +422,10 @@ import com.aptoslabs.japtos.transaction.SignedTransaction;
 import com.aptoslabs.japtos.types.*;
 import java.util.Arrays;
 
-// fromHex requires a fully padded 32-byte (64 hex character) address.
-AccountAddress aptosFramework = AccountAddress.fromHex(
-        "0x0000000000000000000000000000000000000000000000000000000000000001");
+// AIP-40: fromHex accepts the full 64-hex-character form, or the short form of the
+// special addresses 0x0-0xf. Use AccountAddress.fromHexRelaxed("0xb0b") to left-pad
+// other short addresses.
+AccountAddress aptosFramework = AccountAddress.fromHex("0x1");
 
 ModuleId moduleId = new ModuleId(
         aptosFramework,
@@ -570,39 +611,46 @@ AptosClient submitterClient = new AptosClient(submitterConfig);
 When using a gas station you must sign with the fee payer context:
 
 ```java
-import com.aptoslabs.japtos.transaction.FeePayerRawTransaction;
+import com.aptoslabs.japtos.transaction.RawTransactionWithData;
 import com.aptoslabs.japtos.transaction.SignedTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
-import com.aptoslabs.japtos.transaction.authenticator.Ed25519Authenticator;
 import com.aptoslabs.japtos.client.dto.PendingTransaction;
-import com.aptoslabs.japtos.core.crypto.Signature;
-import com.aptoslabs.japtos.utils.CryptoUtils;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 // rawTx, account, and feePayerAddress come from the transaction and gas-station
 // setup examples above; submitterClient is the gas-station-backed client.
-FeePayerRawTransaction feePayerTxn = new FeePayerRawTransaction(
+RawTransactionWithData feePayerTxn = RawTransactionWithData.feePayer(
         rawTx,
-        List.of(),        // secondary signers
+        List.of(),        // secondary signer addresses
         feePayerAddress);
 
-byte[] feePayerBytes = feePayerTxn.bcsToBytes();
-byte[] domain = "APTOS::RawTransactionWithData".getBytes(StandardCharsets.UTF_8);
-byte[] prefixHash = CryptoUtils.sha3_256(domain);
-
-byte[] signingMessage = new byte[prefixHash.length + feePayerBytes.length];
-System.arraycopy(prefixHash, 0, signingMessage, 0, prefixHash.length);
-System.arraycopy(feePayerBytes, 0, signingMessage, prefixHash.length, feePayerBytes.length);
-
-Signature signature = account.sign(signingMessage);
-AccountAuthenticator auth = new Ed25519Authenticator(account.getPublicKey(), signature);
+// Signs sha3_256("APTOS::RawTransactionWithData") || BCS(feePayerTxn)
+AccountAuthenticator auth = account.signTransactionWithAuthenticator(feePayerTxn);
 SignedTransaction signedTx = new SignedTransaction(rawTx, auth);
 
 // Submit through the gas-station-backed client; the fee payer covers gas, so the
 // signer's APT balance is unchanged.
 PendingTransaction pending = submitterClient.submitTransaction(signedTx);
 ```
+
+### Sponsored (fee-payer) and multi-agent transactions
+
+When you hold the fee payer's key yourself, every party signs the same
+`RawTransactionWithData` and `SignedTransaction.feePayer` assembles the
+`FeePayer` transaction authenticator:
+
+```java
+RawTransactionWithData data = RawTransactionWithData.feePayer(
+        rawTx, List.of(), feePayer.getAccountAddress());
+AccountAuthenticator senderAuth = sender.signTransactionWithAuthenticator(data);
+AccountAuthenticator feePayerAuth = feePayer.signTransactionWithAuthenticator(data);
+SignedTransaction signedTx = SignedTransaction.feePayer(data, senderAuth, List.of(), feePayerAuth);
+client.submitTransaction(signedTx);
+```
+
+Multi-agent transactions work the same way with `RawTransactionWithData.multiAgent(rawTx,
+secondaryAddresses)` and `SignedTransaction.multiAgent(data, senderAuth, secondaryAuths)`.
+This works for every account type (Ed25519, SLH-DSA-SHA2-128s, MultiKey, ...).
 
 ## Networks
 
@@ -641,7 +689,7 @@ Key types:
 | ----------- | ----------------------------------------------------------------------- |
 | Accounts    | `Account`, `Ed25519Account`, `SlhDsaSha2128sAccount`, `MultiEd25519Account`, `MultiKeyAccount` |
 | Crypto      | `Ed25519PrivateKey`, `Ed25519PublicKey`, `SlhDsaSha2128sPrivateKey`, `SlhDsaSha2128sPublicKey`, `SlhDsaSha2128sSignature`, `AnyPublicKey`, `AnySignature`, `KeylessPublicKey`, `Signature` |
-| Transactions| `RawTransaction`, `SignedTransaction`, `TransactionPayload`, `EntryFunctionPayload`, `FeePayerRawTransaction` |
+| Transactions| `RawTransaction`, `RawTransactionWithData`, `SignedTransaction`, `TransactionPayload`, `EntryFunctionPayload`, `FeePayerRawTransaction` |
 | Types       | `AccountAddress`, `ModuleId`, `Identifier`, `TypeTag`, `StructTag`, `TransactionArgument`, `MoveOption` |
 | Client      | `AptosClient`, `AptosConfig`                                            |
 | Utilities   | `Bip39Utils`, `Bip44Utils`, `HexUtils`, `CryptoUtils`, `Logger`         |
@@ -704,7 +752,7 @@ uploads to [Codecov](https://codecov.io/gh/aptos-labs/japtos).
 
 - Confirm the API key is valid and funded.
 - Confirm the fee payer address matches the gas station configuration.
-- Sign with the `APTOS::RawTransactionWithData` domain prefix for fee payer transactions.
+- Sign a `RawTransactionWithData.feePayer(...)` (salt `APTOS::RawTransactionWithData`), not the `RawTransaction`.
 
 **Network connection issues**
 

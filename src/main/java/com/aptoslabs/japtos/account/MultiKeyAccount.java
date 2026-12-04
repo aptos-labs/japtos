@@ -6,6 +6,7 @@ import com.aptoslabs.japtos.core.AuthenticationKey;
 import com.aptoslabs.japtos.core.crypto.AnyPublicKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PrivateKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MultiKeyPublicKey;
 import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
@@ -14,23 +15,28 @@ import com.aptoslabs.japtos.transaction.authenticator.MultiKeyAuthenticator;
 import com.aptoslabs.japtos.utils.CryptoUtils;
 import com.aptoslabs.japtos.utils.Logger;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
  * MultiKey account implementation that matches TypeScript SDK's MultiKeyAccount.
  * This uses authentication scheme 3 (MultiKey) and BCS serialization.
- * Supports mixed key types (Ed25519, Keyless, etc.) via AnyPublicKey wrapper.
+ * Supports mixed key types (Ed25519, Keyless, SLH-DSA-SHA2-128s, etc.) via AnyPublicKey wrapper;
+ * signers may be Ed25519 or SLH-DSA-SHA2-128s single-key accounts.
  */
 public class MultiKeyAccount extends Account {
-    private final List<Ed25519PrivateKey> privateKeys;
+    /** Signers, sorted by ascending index into {@link #publicKeys}. */
+    private final List<Account> signers;
     private final List<PublicKey> publicKeys;
     private final int threshold;
     private final AccountAddress accountAddress;
     private final List<Integer> signerIndices;
 
-    private MultiKeyAccount(List<Ed25519PrivateKey> privateKeys, List<PublicKey> publicKeys, int threshold, List<Integer> signerIndices) {
-        this.privateKeys = privateKeys;
+    private MultiKeyAccount(List<Account> signers, List<PublicKey> publicKeys, int threshold, List<Integer> signerIndices) {
+        this.signers = Collections.unmodifiableList(new ArrayList<>(signers));
         this.publicKeys = publicKeys;
         this.threshold = threshold;
         this.signerIndices = signerIndices;
@@ -39,15 +45,18 @@ public class MultiKeyAccount extends Account {
 
     public static MultiKeyAccount fromPrivateKeys(List<Ed25519PrivateKey> privateKeys, int threshold) {
         List<PublicKey> publicKeys = new ArrayList<>();
+        List<Account> signers = new ArrayList<>();
         for (Ed25519PrivateKey privateKey : privateKeys) {
-            publicKeys.add(privateKey.publicKey());
+            Ed25519Account signer = Ed25519Account.fromPrivateKey(privateKey);
+            signers.add(signer);
+            publicKeys.add(signer.getPublicKey());
         }
         // For fromPrivateKeys, assume indices are 0, 1, 2, etc.
         List<Integer> indices = new ArrayList<>();
         for (int i = 0; i < privateKeys.size(); i++) {
             indices.add(i);
         }
-        return new MultiKeyAccount(privateKeys, publicKeys, threshold, indices);
+        return new MultiKeyAccount(signers, publicKeys, threshold, indices);
     }
 
     public static MultiKeyAccount from(List<Account> signers, List<Ed25519PublicKey> publicKeys, int threshold) {
@@ -60,8 +69,14 @@ public class MultiKeyAccount extends Account {
      * Creates a MultiKeyAccount from public keys and signers (supports mixed key types).
      * Matches TypeScript SDK's fromPublicKeysAndSigners method.
      *
-     * @param publicKeys list of public keys (can be Ed25519, Keyless, etc.)
-     * @param signers list of signers (only Ed25519Account supported for signing)
+     * <p>Supported signers are single-key accounts whose signatures can be carried in an
+     * {@link com.aptoslabs.japtos.core.crypto.AnySignature}: {@link Ed25519Account} /
+     * {@link SingleKeyAccount} (Ed25519, AnySignature variant 0) and
+     * {@link SlhDsaSha2128sAccount} (SLH-DSA-SHA2-128s, AnySignature variant 4).
+     * Multi-signature accounts cannot be nested as signers.</p>
+     *
+     * @param publicKeys list of public keys (can be Ed25519, Keyless, SLH-DSA-SHA2-128s, etc.)
+     * @param signers list of signers (Ed25519 or SLH-DSA-SHA2-128s single-key accounts)
      * @param threshold minimum signatures required
      * @return MultiKeyAccount instance
      */
@@ -84,47 +99,48 @@ public class MultiKeyAccount extends Account {
             throw new IllegalArgumentException("At least one public key is required");
         }
         
-        // Extract private keys and find their indices
-        List<Ed25519PrivateKey> privateKeys = new ArrayList<>();
-        List<Integer> signerIndices = new ArrayList<>();
-        
+        // Validate signers and find their indices
+        List<Object[]> signersAndIndices = new ArrayList<>();
         for (Account signer : signers) {
-            if (signer instanceof Ed25519Account ed25519Account) {
-                PublicKey signerPublicKey = ed25519Account.getPublicKey();
-                
-                // Find the index of this signer's public key in the publicKeys array
-                int index = findPublicKeyIndexGeneric(signerPublicKey, publicKeys);
-                if (index == -1) {
-                    throw new IllegalArgumentException(
-                        "Signer's public key " + signerPublicKey.toString() +
-                        " not found in the provided public keys array"
-                    );
-                }
-                
-                privateKeys.add(ed25519Account.getPrivateKey());
-                signerIndices.add(index);
-            } else {
-                throw new IllegalArgumentException("All signers must be Ed25519Account instances");
+            if (!isSupportedSigner(signer)) {
+                throw new IllegalArgumentException(
+                        "Unsupported MultiKey signer: " + (signer == null ? "null" : signer.getClass().getName())
+                                + ". Signers must be Ed25519 or SLH-DSA-SHA2-128s single-key accounts");
             }
+            PublicKey signerPublicKey = signer.getPublicKey();
+
+            // Find the index of this signer's public key in the publicKeys array
+            int index = findPublicKeyIndexGeneric(signerPublicKey, publicKeys);
+            if (index == -1) {
+                throw new IllegalArgumentException(
+                    "Signer's public key " + signerPublicKey.toString() +
+                    " not found in the provided public keys array"
+                );
+            }
+            signersAndIndices.add(new Object[]{signer, index});
         }
         
         // Sort signers by their indices (ascending order)
-        List<Object[]> signersAndIndices = new ArrayList<>();
-        for (int i = 0; i < privateKeys.size(); i++) {
-            signersAndIndices.add(new Object[]{privateKeys.get(i), signerIndices.get(i)});
-        }
-        
         signersAndIndices.sort((a, b) -> Integer.compare((Integer) a[1], (Integer) b[1]));
         
-        // Extract sorted private keys and indices
-        List<Ed25519PrivateKey> sortedPrivateKeys = new ArrayList<>();
+        List<Account> sortedSigners = new ArrayList<>();
         List<Integer> sortedSignerIndices = new ArrayList<>();
         for (Object[] pair : signersAndIndices) {
-            sortedPrivateKeys.add((Ed25519PrivateKey) pair[0]);
+            sortedSigners.add((Account) pair[0]);
             sortedSignerIndices.add((Integer) pair[1]);
         }
         
-        return new MultiKeyAccount(sortedPrivateKeys, publicKeys, threshold, sortedSignerIndices);
+        return new MultiKeyAccount(sortedSigners, publicKeys, threshold, sortedSignerIndices);
+    }
+
+    /**
+     * Returns whether {@code signer} produces a signature that fits in an {@code AnySignature}
+     * and whose public key fits in an {@code AnyPublicKey}.
+     */
+    private static boolean isSupportedSigner(Account signer) {
+        return signer instanceof Ed25519Account
+                || signer instanceof SingleKeyAccount
+                || signer instanceof SlhDsaSha2128sAccount;
     }
 
     /**
@@ -151,14 +167,33 @@ public class MultiKeyAccount extends Account {
      * @return the index of the target key, or -1 if not found
      */
     private static int findPublicKeyIndexGeneric(PublicKey targetKey, List<PublicKey> publicKeys) {
+        PublicKey target = unwrap(targetKey);
         for (int i = 0; i < publicKeys.size(); i++) {
-            if (publicKeys.get(i).toString().equals(targetKey.toString())) {
+            PublicKey candidate = unwrap(publicKeys.get(i));
+            if (candidate != null && candidate.getClass() == target.getClass()
+                    && Arrays.equals(candidate.toBytes(), target.toBytes())) {
                 return i;
             }
         }
         return -1;
     }
 
+    private static PublicKey unwrap(PublicKey key) {
+        return key instanceof AnyPublicKey ? ((AnyPublicKey) key).getPublicKey() : key;
+    }
+
+    /**
+     * Returns the first Ed25519 key in this account's key list.
+     *
+     * <p>This is <em>not</em> the account's public key: a MultiKey account is controlled by the
+     * whole K-of-N {@link MultiKeyPublicKey}, and its key list may contain no Ed25519 key at all.</p>
+     *
+     * @return the first Ed25519 key in {@link #getPublicKeys()}
+     * @throws IllegalStateException if the account has no Ed25519 key
+     * @deprecated Use {@link #getMultiKeyPublicKey()} for the account's public key, or
+     *             {@link #getPublicKeys()} for the individual keys.
+     */
+    @Deprecated
     @Override
     public Ed25519PublicKey getPublicKey() {
         // Return the first Ed25519 public key found
@@ -171,6 +206,16 @@ public class MultiKeyAccount extends Account {
         throw new IllegalStateException("No Ed25519PublicKey found in MultiKeyAccount");
     }
 
+    /**
+     * Returns the account's K-of-N MultiKey public key (authentication scheme 3), whose
+     * authentication key is this account's address.
+     *
+     * @return the MultiKey public key over {@link #getPublicKeys()} and {@link #getThreshold()}
+     */
+    public MultiKeyPublicKey getMultiKeyPublicKey() {
+        return new MultiKeyPublicKey(publicKeys, threshold);
+    }
+
     @Override
     public AccountAddress getAccountAddress() {
         return accountAddress;
@@ -181,36 +226,60 @@ public class MultiKeyAccount extends Account {
         return SigningScheme.MULTI_KEY;
     }
 
+    /**
+     * Signs {@code message} with every signer (in ascending key-index order) and returns a
+     * MultiKey authenticator carrying one {@code AnySignature} per signer.
+     */
     @Override
     public AccountAuthenticator signWithAuthenticator(byte[] message) {
-        // For simplicity, sign with the first private key
-        Signature signature = privateKeys.get(0).sign(message);
-        return new MultiKeyAuthenticator(publicKeys, signature, threshold, signerIndices);
+        return new MultiKeyAuthenticator(publicKeys, signAll(message), threshold, signerIndices);
     }
 
+    /**
+     * Signs the transaction's signing message ({@code sha3_256("APTOS::RawTransaction") || BCS(txn)})
+     * with every signer and returns a MultiKey authenticator.
+     */
     @Override
     public AccountAuthenticator signTransactionWithAuthenticator(RawTransaction transaction) throws Exception {
-        // For simplicity, sign with the first private key
-        Signature signature = signTransaction(transaction);
-        return new MultiKeyAuthenticator(publicKeys, signature, threshold, signerIndices);
+        return new MultiKeyAuthenticator(publicKeys, signAll(signingMessage(transaction)), threshold, signerIndices);
     }
 
+    /**
+     * Returns the signature of the first (lowest-index) signer only. Use
+     * {@link #signWithAuthenticator(byte[])} to obtain all signers' signatures.
+     */
     @Override
     public Signature sign(byte[] message) {
-        // For simplicity, sign with the first private key
-        return privateKeys.get(0).sign(message);
+        return signers.get(0).sign(message);
     }
 
+    /**
+     * Returns the first (lowest-index) signer's signature over the transaction signing
+     * message. Use {@link #signTransactionWithAuthenticator(RawTransaction)} to obtain all
+     * signers' signatures.
+     */
     @Override
     public Signature signTransaction(RawTransaction transaction) throws Exception {
+        return signers.get(0).sign(signingMessage(transaction));
+    }
+
+    private List<Signature> signAll(byte[] message) {
+        List<Signature> signatures = new ArrayList<>(signers.size());
+        for (Account signer : signers) {
+            signatures.add(signer.sign(message));
+        }
+        return signatures;
+    }
+
+    private static byte[] signingMessage(RawTransaction transaction) {
         // Match Ed25519Account.signTransaction: sha3("APTOS::RawTransaction") || BCS(RawTransaction)
-        byte[] domain = "APTOS::RawTransaction".getBytes();
+        byte[] domain = "APTOS::RawTransaction".getBytes(StandardCharsets.UTF_8);
         byte[] prefixHash = CryptoUtils.sha3_256(domain);
         byte[] txnBytes = transaction.bcsToBytes();
         byte[] signingMessage = new byte[prefixHash.length + txnBytes.length];
         System.arraycopy(prefixHash, 0, signingMessage, 0, prefixHash.length);
         System.arraycopy(txnBytes, 0, signingMessage, prefixHash.length, txnBytes.length);
-        return privateKeys.get(0).sign(signingMessage);
+        return signingMessage;
     }
 
     private AccountAddress deriveAccountAddress() {
@@ -225,8 +294,8 @@ public class MultiKeyAccount extends Account {
             // Serialize vector of public keys as AnyPublicKey
             serializer.serializeU32AsUleb128(publicKeys.size()); // Vector length
             for (PublicKey pk : publicKeys) {
-                // Wrap in AnyPublicKey and serialize
-                AnyPublicKey anyPk = new AnyPublicKey(pk);
+                // Wrap in AnyPublicKey (unless already wrapped) and serialize
+                AnyPublicKey anyPk = pk instanceof AnyPublicKey any ? any : new AnyPublicKey(pk);
                 anyPk.serialize(serializer);
             }
 
@@ -246,8 +315,30 @@ public class MultiKeyAccount extends Account {
         }
     }
 
+    /**
+     * Returns the Ed25519 private keys of the signers, in signer order.
+     *
+     * @throws IllegalStateException if any signer is not an Ed25519 account; use
+     *                               {@link #getSigners()} for mixed-scheme accounts
+     */
     public List<Ed25519PrivateKey> getPrivateKeys() {
-        return privateKeys;
+        List<Ed25519PrivateKey> keys = new ArrayList<>(signers.size());
+        for (Account signer : signers) {
+            if (signer instanceof Ed25519Account ed25519Account) {
+                keys.add(ed25519Account.getPrivateKey());
+            } else if (signer instanceof SingleKeyAccount singleKeyAccount) {
+                keys.add(singleKeyAccount.getPrivateKey());
+            } else {
+                throw new IllegalStateException(
+                        "MultiKeyAccount has non-Ed25519 signers; use getSigners() instead");
+            }
+        }
+        return keys;
+    }
+
+    /** Returns the signers, sorted by ascending index into {@link #getPublicKeys()}. */
+    public List<Account> getSigners() {
+        return signers;
     }
 
     public List<PublicKey> getPublicKeys() {

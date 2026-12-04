@@ -67,7 +67,7 @@ class Ed25519KeyTest {
     void privateKeyConversions() {
         Ed25519PrivateKey priv = Ed25519PrivateKey.fromHex(PRIV_HEX);
         assertEquals(PRIV_HEX, priv.toHexString());
-        assertEquals("0x" + PRIV_HEX, priv.toString());
+        assertEquals("Ed25519PrivateKey{<redacted>}", priv.toString());
         assertArrayEquals(HexUtils.hexToBytes(PRIV_HEX), priv.toBytes());
         assertThrows(IllegalArgumentException.class, () -> Ed25519PrivateKey.fromBytes(new byte[31]));
 
@@ -112,10 +112,10 @@ class Ed25519KeyTest {
         byte[] bytes = s.toByteArray();
         assertEquals(33, bytes.length);
 
-        // deserialize() reads a fixed 32 bytes (no length prefix), so skip the prefix byte.
-        Deserializer d = new Deserializer(java.util.Arrays.copyOfRange(bytes, 1, bytes.length));
+        Deserializer d = new Deserializer(bytes);
         Ed25519PublicKey restored = Ed25519PublicKey.deserialize(d);
         assertEquals(pub, restored);
+        assertEquals(0, d.remaining());
     }
 
     @Test

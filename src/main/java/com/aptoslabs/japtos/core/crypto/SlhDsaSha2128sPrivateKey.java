@@ -12,7 +12,9 @@ import org.bouncycastle.crypto.params.SLHDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.params.SLHDSAPublicKeyParameters;
 import org.bouncycastle.crypto.signers.SLHDSASigner;
 
+import javax.security.auth.Destroyable;
 import java.io.IOException;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
@@ -29,16 +31,23 @@ import java.util.Arrays;
  * deterministic and hedged signatures.</p>
  *
  * <p>AIP-80 string form: {@code slh-dsa-sha2-128s-priv-0x<hex>}.</p>
+ *
+ * <p>Secret hygiene: call {@link #destroy()} when the key is no longer needed to zero
+ * the stored seed material (including BouncyCastle's internal copy). Strings returned by
+ * {@link #toHexString()} / {@link #toAIP80String()} are immutable and cannot be wiped,
+ * so prefer {@link #toBytes()} and clear the returned array after use.</p>
  */
-public class SlhDsaSha2128sPrivateKey implements Serializable {
+public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
     public static final int LENGTH = 48;
     public static final String AIP80_PREFIX = "slh-dsa-sha2-128s-priv-";
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int SEED_LENGTH = 16;
 
     private final byte[] threeSeeds;
     private final SLHDSAPrivateKeyParameters bcPrivateKey;
     private final SlhDsaSha2128sPublicKey publicKey;
+    private volatile boolean destroyed;
 
     private SlhDsaSha2128sPrivateKey(byte[] threeSeeds) {
         if (threeSeeds == null || threeSeeds.length != LENGTH) {
@@ -46,15 +55,24 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
         }
         this.threeSeeds = Arrays.copyOf(threeSeeds, threeSeeds.length);
         // Expand the three 16-byte seeds into the full FIPS 205 key pair (derives PK root).
-        byte[] skSeed = Arrays.copyOfRange(threeSeeds, 0, 16);
-        byte[] prfSeed = Arrays.copyOfRange(threeSeeds, 16, 32);
-        byte[] pkSeed = Arrays.copyOfRange(threeSeeds, 32, 48);
-        SLHDSAKeyPairGenerator generator = new SLHDSAKeyPairGenerator();
-        generator.init(new SLHDSAKeyGenerationParameters(SECURE_RANDOM, SLHDSAParameters.sha2_128s));
-        AsymmetricCipherKeyPair pair = generator.internalGenerateKeyPair(skSeed, prfSeed, pkSeed);
-        this.bcPrivateKey = (SLHDSAPrivateKeyParameters) pair.getPrivate();
-        this.publicKey = SlhDsaSha2128sPublicKey.fromBytes(
-                ((SLHDSAPublicKeyParameters) pair.getPublic()).getEncoded());
+        byte[] skSeed = Arrays.copyOfRange(threeSeeds, 0, SEED_LENGTH);
+        byte[] prfSeed = Arrays.copyOfRange(threeSeeds, SEED_LENGTH, 2 * SEED_LENGTH);
+        byte[] pkSeed = Arrays.copyOfRange(threeSeeds, 2 * SEED_LENGTH, LENGTH);
+        try {
+            SLHDSAKeyPairGenerator generator = new SLHDSAKeyPairGenerator();
+            // init() only records the parameter set here: internalGenerateKeyPair is the
+            // deterministic FIPS 205 slh_keygen_internal and never reads the SecureRandom,
+            // which the BouncyCastle API nevertheless requires.
+            generator.init(new SLHDSAKeyGenerationParameters(SECURE_RANDOM, SLHDSAParameters.sha2_128s));
+            AsymmetricCipherKeyPair pair = generator.internalGenerateKeyPair(skSeed, prfSeed, pkSeed);
+            this.bcPrivateKey = (SLHDSAPrivateKeyParameters) pair.getPrivate();
+            this.publicKey = SlhDsaSha2128sPublicKey.fromBytes(
+                    ((SLHDSAPublicKeyParameters) pair.getPublic()).getEncoded());
+        } finally {
+            Arrays.fill(skSeed, (byte) 0);
+            Arrays.fill(prfSeed, (byte) 0);
+            Arrays.fill(pkSeed, (byte) 0);
+        }
     }
 
     public static SlhDsaSha2128sPrivateKey fromBytes(byte[] key) {
@@ -76,33 +94,29 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
      * @param strict if {@code true}, requires the AIP-80 prefix ({@code slh-dsa-sha2-128s-priv-0x...})
      */
     public static SlhDsaSha2128sPrivateKey fromHex(String hex, boolean strict) {
-        if (hex == null) {
-            throw new IllegalArgumentException("PrivateKey hex string cannot be null");
+        byte[] bytes = SlhDsaAip80.parse(hex, AIP80_PREFIX, strict, "PrivateKey", "private key");
+        try {
+            return fromBytes(bytes);
+        } finally {
+            Arrays.fill(bytes, (byte) 0);
         }
-        String value = hex.trim();
-        if (value.startsWith(AIP80_PREFIX)) {
-            value = value.substring(AIP80_PREFIX.length());
-            if (strict && !value.startsWith("0x") && !value.startsWith("0X")) {
-                throw new IllegalArgumentException(
-                        "Invalid HexString input while parsing private key. Must be AIP-80 compliant string.");
-            }
-        } else if (strict) {
-            throw new IllegalArgumentException(
-                    "Invalid HexString input while parsing private key. Must be AIP-80 compliant string.");
-        }
-        return fromBytes(HexUtils.hexToBytes(value));
     }
 
     public static SlhDsaSha2128sPrivateKey generate() {
         byte[] seeds = new byte[LENGTH];
-        SECURE_RANDOM.nextBytes(seeds);
-        return fromBytes(seeds);
+        try {
+            SECURE_RANDOM.nextBytes(seeds);
+            return fromBytes(seeds);
+        } finally {
+            Arrays.fill(seeds, (byte) 0);
+        }
     }
 
     public SlhDsaSha2128sSignature sign(byte[] message) {
         if (message == null) {
             throw new IllegalArgumentException("Message to sign cannot be null");
         }
+        checkNotDestroyed();
         SLHDSASigner signer = new SLHDSASigner();
         signer.init(true, bcPrivateKey);
         return SlhDsaSha2128sSignature.fromBytes(signer.generateSignature(message));
@@ -112,11 +126,15 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
         return publicKey;
     }
 
+    /** Returns a copy of the 48-byte seed material; callers should zero it after use. */
     public byte[] toBytes() {
+        checkNotDestroyed();
         return Arrays.copyOf(threeSeeds, threeSeeds.length);
     }
 
+    /** Raw lowercase hex of the 48-byte seed material, without {@code 0x}. */
     public String toHexString() {
+        checkNotDestroyed();
         return HexUtils.bytesToHex(threeSeeds);
     }
 
@@ -127,11 +145,13 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
 
     /** AIP-80 form, e.g. {@code slh-dsa-sha2-128s-priv-0x<96 hex chars>}. */
     public String toAIP80String() {
-        return AIP80_PREFIX + "0x" + toHexString();
+        checkNotDestroyed();
+        return SlhDsaAip80.format(AIP80_PREFIX, threeSeeds);
     }
 
     @Override
     public void serialize(Serializer serializer) throws IOException {
+        checkNotDestroyed();
         serializer.serializeBytes(threeSeeds);
     }
 
@@ -141,18 +161,51 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
             throw new IOException("Invalid SLH-DSA-SHA2-128s private key length: expected "
                     + LENGTH + ", got " + length);
         }
-        return fromBytes(deserializer.deserializeFixedBytes(LENGTH));
+        byte[] bytes = deserializer.deserializeFixedBytes(LENGTH);
+        try {
+            return fromBytes(bytes);
+        } finally {
+            Arrays.fill(bytes, (byte) 0);
+        }
     }
 
+    /**
+     * Zeroes the stored seed material and BouncyCastle's internal secret-key copy.
+     * After this call, signing and secret-exporting methods throw {@link IllegalStateException};
+     * {@link #publicKey()} remains available. Idempotent.
+     */
+    @Override
+    public void destroy() {
+        synchronized (threeSeeds) {
+            Arrays.fill(threeSeeds, (byte) 0);
+            bcPrivateKey.destroy();
+            destroyed = true;
+        }
+    }
+
+    @Override
+    public boolean isDestroyed() {
+        return destroyed;
+    }
+
+    private void checkNotDestroyed() {
+        if (destroyed) {
+            throw new IllegalStateException("SLH-DSA-SHA2-128s private key has been destroyed");
+        }
+    }
+
+    /** Compares key material in constant time. */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (obj == null || getClass() != obj.getClass()) return false;
-        return Arrays.equals(threeSeeds, ((SlhDsaSha2128sPrivateKey) obj).threeSeeds);
+        SlhDsaSha2128sPrivateKey other = (SlhDsaSha2128sPrivateKey) obj;
+        return publicKey.equals(other.publicKey) && MessageDigest.isEqual(threeSeeds, other.threeSeeds);
     }
 
+    /** Derived from the public key so that no secret-dependent value is exposed. */
     @Override
     public int hashCode() {
-        return Arrays.hashCode(threeSeeds);
+        return publicKey.hashCode();
     }
 }

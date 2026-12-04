@@ -2,9 +2,11 @@ package com.aptoslabs.japtos.transaction;
 
 import com.aptoslabs.japtos.bcs.Serializable;
 import com.aptoslabs.japtos.bcs.Serializer;
+import com.aptoslabs.japtos.core.AccountAddress;
 import com.aptoslabs.japtos.transaction.authenticator.*;
 
 import java.io.IOException;
+import java.util.List;
 
 /**
  * Represents a signed Aptos transaction ready for submission to the blockchain.
@@ -17,6 +19,9 @@ import java.io.IOException;
  * <ul>
  *   <li><strong>Ed25519</strong> - Single signature using Ed25519 cryptography</li>
  *   <li><strong>MultiEd25519</strong> - Multi-signature with threshold requirements</li>
+ *   <li><strong>SingleSender</strong> - SingleKey / MultiKey account authenticators</li>
+ *   <li><strong>MultiAgent / FeePayer</strong> - via {@link #multiAgent} and {@link #feePayer},
+ *       signed over {@link RawTransactionWithData#signingMessage()}</li>
  * </ul>
  *
  * <p>Transaction Flow:</p>
@@ -95,6 +100,90 @@ public class SignedTransaction implements Serializable {
         }
     }
 
+    private SignedTransaction(RawTransaction rawTransaction, Serializable transactionAuthenticator) {
+        this.rawTransaction = rawTransaction;
+        this.authenticator = transactionAuthenticator;
+    }
+
+    /**
+     * Assembles a multi-agent transaction (TransactionAuthenticator {@code MultiAgent}, variant 2).
+     *
+     * @param rawTransaction           the raw transaction
+     * @param sender                   the sender's authenticator over the {@link RawTransactionWithData} message
+     * @param secondarySignerAddresses the secondary signers' addresses, as signed
+     * @param secondarySigners         the secondary signers' authenticators, in the same order
+     * @return the signed transaction
+     */
+    public static SignedTransaction multiAgent(RawTransaction rawTransaction,
+                                               AccountAuthenticator sender,
+                                               List<AccountAddress> secondarySignerAddresses,
+                                               List<AccountAuthenticator> secondarySigners) {
+        return new SignedTransaction(rawTransaction,
+                new TransactionAuthenticatorMultiAgent(sender, secondarySignerAddresses, secondarySigners));
+    }
+
+    /**
+     * Assembles a multi-agent transaction from the {@code MultiAgent} message its signers signed.
+     *
+     * @param data             the {@link RawTransactionWithData#multiAgent} message
+     * @param sender           the sender's authenticator
+     * @param secondarySigners the secondary signers' authenticators, in
+     *                         {@link RawTransactionWithData#getSecondarySignerAddresses()} order
+     * @return the signed transaction
+     * @throws IllegalArgumentException if {@code data} has a fee payer or the signer count is wrong
+     */
+    public static SignedTransaction multiAgent(RawTransactionWithData data,
+                                               AccountAuthenticator sender,
+                                               List<AccountAuthenticator> secondarySigners) {
+        if (data.hasFeePayer()) {
+            throw new IllegalArgumentException("RawTransactionWithData has a fee payer; use SignedTransaction.feePayer");
+        }
+        return multiAgent(data.getRawTransaction(), sender, data.getSecondarySignerAddresses(), secondarySigners);
+    }
+
+    /**
+     * Assembles a fee-payer (sponsored) transaction (TransactionAuthenticator {@code FeePayer}, variant 3).
+     *
+     * @param rawTransaction           the raw transaction
+     * @param sender                   the sender's authenticator over the {@link RawTransactionWithData} message
+     * @param secondarySignerAddresses the secondary signers' addresses, as signed (may be empty)
+     * @param secondarySigners         the secondary signers' authenticators, in the same order
+     * @param feePayerAddress          the fee payer's address
+     * @param feePayerSigner           the fee payer's authenticator over the same message
+     * @return the signed transaction
+     */
+    public static SignedTransaction feePayer(RawTransaction rawTransaction,
+                                             AccountAuthenticator sender,
+                                             List<AccountAddress> secondarySignerAddresses,
+                                             List<AccountAuthenticator> secondarySigners,
+                                             AccountAddress feePayerAddress,
+                                             AccountAuthenticator feePayerSigner) {
+        return new SignedTransaction(rawTransaction, new TransactionAuthenticatorFeePayer(
+                sender, secondarySignerAddresses, secondarySigners, feePayerAddress, feePayerSigner));
+    }
+
+    /**
+     * Assembles a fee-payer transaction from the {@code MultiAgentWithFeePayer} message its signers signed.
+     *
+     * @param data             the {@link RawTransactionWithData#feePayer} message
+     * @param sender           the sender's authenticator
+     * @param secondarySigners the secondary signers' authenticators, in
+     *                         {@link RawTransactionWithData#getSecondarySignerAddresses()} order
+     * @param feePayerSigner   the fee payer's authenticator
+     * @return the signed transaction
+     * @throws IllegalArgumentException if {@code data} has no fee payer or the signer count is wrong
+     */
+    public static SignedTransaction feePayer(RawTransactionWithData data,
+                                             AccountAuthenticator sender,
+                                             List<AccountAuthenticator> secondarySigners,
+                                             AccountAuthenticator feePayerSigner) {
+        if (!data.hasFeePayer()) {
+            throw new IllegalArgumentException("RawTransactionWithData has no fee payer; use SignedTransaction.multiAgent");
+        }
+        return feePayer(data.getRawTransaction(), sender, data.getSecondarySignerAddresses(), secondarySigners,
+                data.getFeePayerAddress(), feePayerSigner);
+    }
+
     /**
      * Serializes this SignedTransaction using BCS (Binary Canonical Serialization).
      *
@@ -135,6 +224,9 @@ public class SignedTransaction implements Serializable {
      * converts the internal transaction authenticator back to the standard
      * AccountAuthenticator interface for compatibility.</p>
      *
+     * <p>For multi-agent and fee-payer transactions this is the sender's authenticator; use
+     * {@link #getTransactionAuthenticator()} for the secondary and fee-payer signers.</p>
+     *
      * @return the account authenticator containing signatures and public keys
      * @throws IllegalStateException if the internal authenticator type is unknown
      */
@@ -147,9 +239,21 @@ public class SignedTransaction implements Serializable {
         } else if (authenticator instanceof TransactionAuthenticatorSingleSender singleSenderAuth) {
             // Return the inner AccountAuthenticator (e.g., MultiKeyAuthenticator)
             return singleSenderAuth.getSenderAuthenticator();
+        } else if (authenticator instanceof TransactionAuthenticatorMultiAgent multiAgentAuth) {
+            return multiAgentAuth.getSender();
+        } else if (authenticator instanceof TransactionAuthenticatorFeePayer feePayerAuth) {
+            return feePayerAuth.getSender();
         } else {
             throw new IllegalStateException("Unknown authenticator type: " + authenticator.getClass().getName());
         }
+    }
+
+    /**
+     * Returns the TransactionAuthenticator exactly as serialized, e.g.
+     * {@link TransactionAuthenticatorFeePayer} or {@link TransactionAuthenticatorSingleSender}.
+     */
+    public Serializable getTransactionAuthenticator() {
+        return authenticator;
     }
 
     @Override

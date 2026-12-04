@@ -64,6 +64,12 @@ public class AnySignature implements Serializable {
             }
             case VARIANT_SLH_DSA_SHA2_128S:
                 return new AnySignature(SlhDsaSha2128sSignature.deserialize(deserializer), variant);
+            case VARIANT_SECP256K1:
+                throw new IOException("AnySignature variant 1 (Secp256k1Ecdsa) is not supported by this SDK");
+            case VARIANT_SECP256R1_WEBAUTHN:
+                throw new IOException("AnySignature variant 2 (WebAuthn) is not supported by this SDK");
+            case VARIANT_KEYLESS:
+                throw new IOException("AnySignature variant 3 (Keyless) is not supported by this SDK");
             default:
                 throw new IOException("Unknown variant index for AnySignature: " + variant
                         + ". Ensure the corresponding signature-scheme support is available.");

@@ -7,9 +7,6 @@ import com.aptoslabs.japtos.core.crypto.SlhDsaSha2128sSignature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 import com.aptoslabs.japtos.transaction.authenticator.SingleKeyAuthenticator;
-import com.aptoslabs.japtos.utils.CryptoUtils;
-
-import java.nio.charset.StandardCharsets;
 
 /**
  * SingleKey account backed by an SLH-DSA-SHA2-128s (post-quantum, AIP-137)
@@ -20,9 +17,23 @@ import java.nio.charset.StandardCharsets;
  * {@link com.aptoslabs.japtos.core.crypto.AnyPublicKey} wrapping (variant 5).
  * Signing produces a {@link SingleKeyAuthenticator}; when placed in a
  * {@link com.aptoslabs.japtos.transaction.SignedTransaction} it is wrapped in
- * TransactionAuthenticator SingleSender (variant 4), so single-sender,
- * multi-agent, and fee-payer flows accepting an {@link AccountAuthenticator}
- * work unchanged.</p>
+ * TransactionAuthenticator SingleSender (variant 4).</p>
+ *
+ * <p>{@link #signTransaction(RawTransaction)} and
+ * {@link #signTransactionWithAuthenticator(RawTransaction)} sign the single-sender
+ * signing message {@code sha3_256("APTOS::RawTransaction") || BCS(RawTransaction)}.
+ * For fee-payer or multi-agent transactions, whose signing message is
+ * {@code sha3_256("APTOS::RawTransactionWithData") || BCS(RawTransactionWithData)}, use
+ * {@link #signTransactionWithAuthenticator(com.aptoslabs.japtos.transaction.RawTransactionWithData)}
+ * and assemble the result with
+ * {@link com.aptoslabs.japtos.transaction.SignedTransaction#feePayer(com.aptoslabs.japtos.transaction.RawTransactionWithData,
+ * AccountAuthenticator, java.util.List, AccountAuthenticator)} or
+ * {@link com.aptoslabs.japtos.transaction.SignedTransaction#multiAgent(com.aptoslabs.japtos.transaction.RawTransactionWithData,
+ * AccountAuthenticator, java.util.List)}.</p>
+ *
+ * <p>Usage requires the on-chain feature flag {@code SLH_DSA_SHA2_128S_SIGNATURE} (107).
+ * SLH-DSA-SHA2-128s signing is slow (roughly 0.2&ndash;1&nbsp;s per signature on a typical
+ * JVM) and signatures are 7,856 bytes.</p>
  */
 public class SlhDsaSha2128sAccount extends Account {
     private final SlhDsaSha2128sPrivateKey privateKey;
@@ -87,20 +98,24 @@ public class SlhDsaSha2128sAccount extends Account {
 
     @Override
     public SlhDsaSha2128sSignature signTransaction(RawTransaction transaction) throws Exception {
-        byte[] domain = "APTOS::RawTransaction".getBytes(StandardCharsets.UTF_8);
-        byte[] prefixHash = CryptoUtils.sha3_256(domain);
-        byte[] txnBytes = transaction.bcsToBytes();
-        byte[] signingMessage = new byte[prefixHash.length + txnBytes.length];
-        System.arraycopy(prefixHash, 0, signingMessage, 0, prefixHash.length);
-        System.arraycopy(txnBytes, 0, signingMessage, prefixHash.length, txnBytes.length);
-        return privateKey.sign(signingMessage);
+        return privateKey.sign(transaction.signingMessage());
     }
 
     public SlhDsaSha2128sPrivateKey getPrivateKey() {
         return privateKey;
     }
 
+    /**
+     * Returns the 48-byte private key seed material as raw {@code 0x}-prefixed hex,
+     * matching {@link Ed25519Account#getPrivateKeyHex()}. Use
+     * {@link #getPrivateKeyAIP80String()} for the AIP-80 form.
+     */
     public String getPrivateKeyHex() {
+        return "0x" + privateKey.toHexString();
+    }
+
+    /** Returns the private key in AIP-80 form ({@code slh-dsa-sha2-128s-priv-0x<hex>}). */
+    public String getPrivateKeyAIP80String() {
         return privateKey.toAIP80String();
     }
 

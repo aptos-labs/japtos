@@ -16,8 +16,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SlhDsaSha2128sAccount` and scheme-aware `Account` factories, and AIP-80
   private-key strings (`slh-dsa-sha2-128s-priv-`). Mnemonic key derivation is
   deferred until finalized.
+- `MultiKeyAccount` accepts `SlhDsaSha2128sAccount` (and `SingleKeyAccount`) signers
+  alongside `Ed25519Account`, emitting `AnySignature` variant 4 for SLH-DSA signers.
+  New `MultiKeyAccount.getSigners()`.
+- AIP-80 strings for SLH-DSA-SHA2-128s public keys (`slh-dsa-sha2-128s-pub-`) and
+  signatures (`slh-dsa-sha2-128s-sig-`): `toAIP80String()` and `fromHex(String, boolean strict)`,
+  with the same strict/lenient rules as private keys.
+- `SlhDsaSha2128sPrivateKey` implements `javax.security.auth.Destroyable`; `destroy()`
+  zeroes the stored seeds and BouncyCastle's internal secret key. Temporary seed copies are
+  wiped after use; `equals` is constant-time and `hashCode` is derived from the public key.
+- `SlhDsaSha2128sAccount.getPrivateKeyAIP80String()`.
+- `MultiKeyPublicKey` (scheme 3, `vector<AnyPublicKey> || u8 threshold`) and
+  `MultiKeyAccount.getMultiKeyPublicKey()`, which returns the account's actual public key.
+- Account-level multi-agent and fee-payer signing: `RawTransactionWithData` (`multiAgent` /
+  `feePayer`, salt `APTOS::RawTransactionWithData`, aptos-core enum layout) with
+  `signingMessage()`, `Account.signTransactionWithAuthenticator(RawTransactionWithData)` /
+  `Account.signTransaction(RawTransactionWithData)` for every account type, and
+  `SignedTransaction.multiAgent(...)` / `SignedTransaction.feePayer(...)` assembling
+  TransactionAuthenticator `MultiAgent` (2) / `FeePayer` (3)
+  (`TransactionAuthenticatorMultiAgent`, `TransactionAuthenticatorFeePayer`).
+  `SignedTransaction.getTransactionAuthenticator()` exposes the serialized authenticator.
+- Shared aptos-core signed-transaction vectors (`slh_dsa_sha2_128s_signed_txn_vectors.json`:
+  SingleKey SLH-DSA sender, SLH-DSA sender with Ed25519 fee payer, 2-of-2 MultiKey) are checked
+  byte-for-byte, including signatures, in `SlhDsaSignedTransactionVectorTest`.
 
 ### Changed
+- **Breaking — derived addresses change:** `SingleKeyAccount` now implements the on-chain
+  SingleKey scheme, as its name and the TypeScript SDK's `SingleKeyAccount` imply. It signs with
+  `SingleKeyAuthenticator` (AccountAuthenticator variant 2 wrapping `AnyPublicKey`/`AnySignature`
+  variant 0, sent as TransactionAuthenticator `SingleSender`) and its address is
+  `sha3_256(BCS(AnyPublicKey) || 0x02)` = `sha3_256(0x00 || 0x20 || pk || 0x02)`. It previously
+  produced the legacy `Ed25519` authenticator (variant 0) and the legacy address
+  `sha3_256(pk || 0x00)`. This also affects `Account.fromPrivateKey(CreateAccountFromPrivateKeyArgs)`
+  with `legacy = false`. **Accounts created this way before now live at the legacy address:**
+  keep using them with `Ed25519Account.fromPrivateKey(key)` or the new
+  `SingleKeyAccount.toLegacyEd25519Account()`. `getPublicKey()` still returns the raw
+  `Ed25519PublicKey`; new `getAnyPublicKey()`, `getAuthenticationKey()`,
+  `SingleKeyAccount.authenticationKey(Ed25519PublicKey)` and
+  `SingleKeyAccount.fromPrivateKey(Ed25519PrivateKey, AccountAddress)`.
+- `AccountAddress.fromHex` now follows AIP-40: besides the 64-hex-character long form it accepts
+  the short form of special addresses `0x0`-`0xf` (e.g. `"0x1"`), as the class Javadoc example
+  already showed. Other short addresses (e.g. `"0xb0b"`) are still rejected, now with a message
+  pointing to the new `AccountAddress.fromHexRelaxed`, which left-pads any 1-64 character
+  address. New `AccountAddress.isSpecial()`.
+- **Breaking:** `Ed25519PrivateKey.toString()` now returns `Ed25519PrivateKey{<redacted>}`
+  instead of the `0x`-prefixed key hex, so keys no longer leak through logging or string
+  concatenation. Use `toHexString()` (or `Ed25519Account.getPrivateKeyHex()`) to export a key.
+- `SlhDsaSha2128sAccount.getPrivateKeyHex()` now returns raw `0x`-prefixed hex, matching
+  `Ed25519Account.getPrivateKeyHex()`; use `getPrivateKeyAIP80String()` for the AIP-80 form.
+- `MultiKeyAccount.signWithAuthenticator` / `signTransactionWithAuthenticator` now sign with
+  every signer (previously only the first, which produced an authenticator whose signature
+  count did not match its bitmap when there was more than one signer).
 - Updated Maven dependencies and plugins to their latest stable versions, including
   JUnit 5.11.0 → 6.1.3 (major; requires Java 17, which the SDK already targets),
   Gson 2.15.0, BouncyCastle 1.87, SLF4J 2.0.20, and Mockito 5.24.0. OkHttp is
@@ -26,6 +75,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adopted the Aptos Innovation-Enabling Source Code License (replacing Apache License 2.0).
   Added a top-level `LICENSE` file, bundled it into the published jar, and updated the
   `pom.xml` license metadata.
+
+### Deprecated
+- `MultiKeyAccount.getPublicKey()` returns only the first Ed25519 key (and throws when there is
+  none); use `getMultiKeyPublicKey()` or `getPublicKeys()`.
+
+### Fixed
+- `MultiKeyAuthenticator` now encodes the signatures bitmap as aptos-core's `BitVec` does,
+  `ceil(num_public_keys / 8)` bytes, instead of a fixed 4 bytes. Both are accepted on chain, but
+  only the canonical form produces the same transaction bytes and hash as aptos-core (and the
+  shared signed-transaction vectors). Signer indices outside the key list are now rejected.
+- `SingleKeyAccount.signTransaction` now signs `sha3_256("APTOS::RawTransaction") || BCS(txn)`
+  (previously it signed `sha3_256("APTOS::RawTransaction" || BCS(txn))`, which the chain rejects).
+  New `RawTransaction.signingMessage()` and `CryptoUtils.signingMessage(salt, bytes)` helpers.
+- `Ed25519PublicKey.deserialize` now reads the ULEB128 length prefix that `serialize` writes, so
+  `AnyPublicKey` (and MultiKey public keys) holding Ed25519 keys round-trip.
+- `AnyPublicKey.deserialize` / `AnySignature.deserialize` raise a descriptive `IOException` for
+  variants the SDK has no key type for (Secp256k1, Secp256r1/WebAuthn, FederatedKeyless,
+  Keyless signatures) instead of a generic unknown-variant error.
 
 ## [1.1.8] - 2024
 

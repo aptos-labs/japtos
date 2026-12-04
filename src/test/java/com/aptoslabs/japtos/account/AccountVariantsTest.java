@@ -10,6 +10,7 @@ import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 import com.aptoslabs.japtos.transaction.authenticator.Ed25519Authenticator;
 import com.aptoslabs.japtos.transaction.authenticator.MultiEd25519Authenticator;
 import com.aptoslabs.japtos.transaction.authenticator.MultiKeyAuthenticator;
+import com.aptoslabs.japtos.transaction.authenticator.SingleKeyAuthenticator;
 import com.aptoslabs.japtos.types.EntryFunctionPayload;
 import com.aptoslabs.japtos.types.Identifier;
 import com.aptoslabs.japtos.types.ModuleId;
@@ -96,7 +97,7 @@ class AccountVariantsTest {
     }
 
     @Test
-    @DisplayName("SingleKeyAccount signs with a SHA3-256 hashed message and verifies")
+    @DisplayName("SingleKeyAccount signs the Aptos signing message and verifies")
     void singleKeyAccount() throws Exception {
         SingleKeyAccount account = SingleKeyAccount.fromPrivateKeyHex(PRIV_HEX);
         assertEquals(Account.SigningScheme.ED25519, account.getSigningScheme());
@@ -107,17 +108,48 @@ class AccountVariantsTest {
 
         RawTransaction raw = raw(account.getAccountAddress());
         Signature sig = account.signTransaction(raw);
-        // SingleKeyAccount hashes prefix||txn with SHA3-256 then signs the hash.
-        byte[] prefix = "APTOS::RawTransaction".getBytes();
+        // Signing message is sha3_256("APTOS::RawTransaction") || BCS(txn), not a hash of prefix||txn.
+        byte[] prefix = com.aptoslabs.japtos.utils.CryptoUtils.sha3_256("APTOS::RawTransaction".getBytes());
         byte[] txn = raw.bcsToBytes();
         byte[] msg = new byte[prefix.length + txn.length];
         System.arraycopy(prefix, 0, msg, 0, prefix.length);
         System.arraycopy(txn, 0, msg, prefix.length, txn.length);
-        byte[] hash = com.aptoslabs.japtos.utils.CryptoUtils.sha3_256(msg);
-        assertTrue(account.verifySignature(hash, sig));
+        assertArrayEquals(msg, raw.signingMessage());
+        assertTrue(account.verifySignature(msg, sig));
+        assertEquals(Ed25519Account.fromPrivateKeyHex(PRIV_HEX).signTransaction(raw), sig);
 
-        assertTrue(account.signWithAuthenticator("m".getBytes()) instanceof Ed25519Authenticator);
-        assertTrue(account.signTransactionWithAuthenticator(raw) instanceof Ed25519Authenticator);
+        assertTrue(account.signWithAuthenticator("m".getBytes()) instanceof SingleKeyAuthenticator);
+        assertTrue(account.signTransactionWithAuthenticator(raw) instanceof SingleKeyAuthenticator);
+    }
+
+    @Test
+    @DisplayName("SingleKeyAccount.signTransaction matches the aptos-core golden Ed25519 signature")
+    void singleKeyAccountGoldenSignature() throws Exception {
+        // From aptos-core types/src/unit_tests/slh_dsa_signed_transaction_test.rs (multi_key case):
+        // Ed25519 key 0x40..0x5f signing 0x1::aptos_account::transfer(0xb0b, 1000) from the
+        // MultiKey address, seq 0, max gas 200000, gas price 100, expiration 1900000000, chain 4.
+        SingleKeyAccount account = SingleKeyAccount.fromPrivateKeyHex(
+                "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f");
+        RawTransaction raw = new RawTransaction(
+                AccountAddress.fromHex("0x87bb6fc8249b14a73e23dcd0ac6a775cbbdbc099d66b6c62e951fd2bd2d73e0f"),
+                0L,
+                new EntryFunctionPayload(
+                        new ModuleId(AccountAddress.fromHex("0x1"), new Identifier("aptos_account")),
+                        new Identifier("transfer"),
+                        List.of(),
+                        List.of(new TransactionArgument.AccountAddress(AccountAddress.fromHexRelaxed("0xb0b")),
+                                new TransactionArgument.U64(1000L))),
+                200000L, 100L, 1900000000L, 4L);
+        assertEquals("b5e97db07fa0bd0e5598aa3643a9bc6f6693bddc1a9fec9e674a461eaa00b193"
+                        + "87bb6fc8249b14a73e23dcd0ac6a775cbbdbc099d66b6c62e951fd2bd2d73e0f0000000000000000"
+                        + "0200000000000000000000000000000000000000000000000000000000000000010d6170746f735f"
+                        + "6163636f756e74087472616e736665720002200000000000000000000000000000000000000000"
+                        + "000000000000000000000b0b08e803000000000000400d030000000000640000000000000000b33f"
+                        + "710000000004",
+                com.aptoslabs.japtos.utils.HexUtils.bytesToHex(raw.signingMessage()));
+        assertEquals("f7794931e92a888f87994d36679f3bd5f79bff078306dffbf8d122f6340bd8df"
+                        + "9cecb1f5cc5c1fe94d2079bc120e07e829cdd76bad18f5074ab7a81b65ad6302",
+                account.signTransaction(raw).toHexString());
     }
 
     @Test
