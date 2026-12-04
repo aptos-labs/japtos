@@ -112,10 +112,10 @@ class Ed25519KeyTest {
         byte[] bytes = s.toByteArray();
         assertEquals(33, bytes.length);
 
-        // deserialize() reads a fixed 32 bytes (no length prefix), so skip the prefix byte.
-        Deserializer d = new Deserializer(java.util.Arrays.copyOfRange(bytes, 1, bytes.length));
+        Deserializer d = new Deserializer(bytes);
         Ed25519PublicKey restored = Ed25519PublicKey.deserialize(d);
         assertEquals(pub, restored);
+        assertEquals(0, d.remaining());
     }
 
     @Test

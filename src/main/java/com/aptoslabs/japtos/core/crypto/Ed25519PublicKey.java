@@ -103,14 +103,20 @@ public class Ed25519PublicKey implements PublicKey {
     
     /**
      * Deserializes an Ed25519PublicKey from a deserializer.
-     * Reads exactly 32 bytes without a length prefix.
+     * Reads the BCS encoding written by {@link #serialize}: a ULEB128 length prefix
+     * (which must be 32) followed by the 32 key bytes.
      *
      * @param deserializer the deserializer to read from
      * @return the deserialized Ed25519PublicKey
-     * @throws java.io.IOException if deserialization fails
+     * @throws java.io.IOException if deserialization fails or the length is not 32
      */
-    public static Ed25519PublicKey deserialize(com.aptoslabs.japtos.bcs.Deserializer deserializer) 
+    public static Ed25519PublicKey deserialize(com.aptoslabs.japtos.bcs.Deserializer deserializer)
             throws java.io.IOException {
+        int length = deserializer.deserializeUleb128AsU32();
+        if (length != LENGTH) {
+            throw new java.io.IOException("Invalid Ed25519 public key length: expected "
+                    + LENGTH + ", got " + length);
+        }
         byte[] bytes = deserializer.deserializeFixedBytes(LENGTH);
         return fromBytes(bytes);
     }

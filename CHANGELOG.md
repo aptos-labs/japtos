@@ -49,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SingleKeyAccount.signTransaction` now signs `sha3_256("APTOS::RawTransaction") || BCS(txn)`
   (previously it signed `sha3_256("APTOS::RawTransaction" || BCS(txn))`, which the chain rejects).
   New `RawTransaction.signingMessage()` and `CryptoUtils.signingMessage(salt, bytes)` helpers.
+- `Ed25519PublicKey.deserialize` now reads the ULEB128 length prefix that `serialize` writes, so
+  `AnyPublicKey` (and MultiKey public keys) holding Ed25519 keys round-trip.
+- `AnyPublicKey.deserialize` / `AnySignature.deserialize` raise a descriptive `IOException` for
+  variants the SDK has no key type for (Secp256k1, Secp256r1/WebAuthn, FederatedKeyless,
+  Keyless signatures) instead of a generic unknown-variant error.
 
 ## [1.1.8] - 2024
 
