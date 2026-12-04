@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MultiAccountBranchTest {
 
     @Test
-    @DisplayName("MultiKey rejects non-Ed25519 signers")
+    @DisplayName("MultiKey rejects nested multi-key signers")
     void multiKeyRejectsNonEd25519Signer() {
         Ed25519Account ed = Account.generate();
         MultiKeyAccount notAnEd25519Signer = MultiKeyAccount.fromPrivateKeys(
