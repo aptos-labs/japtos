@@ -1,11 +1,12 @@
 # Publishes japtos to Maven Central via the Central Portal.
 #
-# Trigger: a GitHub Release is published. The tag (e.g. v1.3.0) drives the version.
+# Trigger: a GitHub Release is published, or manual workflow_dispatch for an
+# existing release tag on main (e.g. v2.0.0). The tag drives the version.
 #
 # Required `maven-central` Environment secrets:
 #   CENTRAL_USERNAME      - Central Portal user token username (central.sonatype.com -> Account -> Generate User Token)
 #   CENTRAL_PASSWORD      - Central Portal user token password
-#   GPG_PRIVATE_KEY       - ASCII-armored GPG private key:
+#   GPG_PRIVATE_KEY       - ASCII-armored (or base64-encoded) GPG private key:
 #                             `gpg --armor --export-secret-keys <FULL_FINGERPRINT>`
 #                           Find the fingerprint via `gpg --list-secret-keys --keyid-format=long --fingerprint`.
 #   GPG_PASSPHRASE        - Passphrase for the GPG key
@@ -23,12 +24,18 @@ name: Publish to Maven Central
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag on main to publish (e.g. v2.0.0)'
+        required: true
+        type: string
 
 # Deny-all default; each job opts into only the scopes it needs.
 permissions: {}
 
 concurrency:
-  group: publish-${{ github.event.release.tag_name }}
+  group: publish-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -39,33 +46,38 @@ jobs:
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: refs/tags/${{ github.event.release.tag_name }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Validate tag format and main ancestry
-        id: version
+      - name: Validate release tag format
+        id: tag
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Tag '$TAG' is not a valid release version (expected vMAJOR.MINOR.PATCH)"
             exit 1
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate main ancestry
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
             echo "::error::Release tag '$TAG' ($(git rev-parse HEAD)) is not an ancestor of origin/main."
             exit 1
           fi
-
-          version="${TAG#v}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
@@ -92,7 +104,7 @@ jobs:
       # name that can advance after the release is cut). Guarantees published bits == tagged commit.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: refs/tags/${{ github.event.release.tag_name }}
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
           persist-credentials: false
 
       - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
@@ -103,8 +115,89 @@ jobs:
           server-id: central
           server-username: CENTRAL_USERNAME
           server-password: CENTRAL_PASSWORD
-          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
-          gpg-passphrase: GPG_PASSPHRASE
+
+      # Import the GPG signing key explicitly instead of via actions/setup-java (which runs gpg
+      # silently and writes the deprecated gpg.passphrase server entry into settings.xml).
+      - name: Ensure GnuPG and import signing key
+        id: gpg
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_KEY_FINGERPRINT: ${{ secrets.GPG_KEY_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+
+          for required in CENTRAL_USERNAME CENTRAL_PASSWORD GPG_PRIVATE_KEY GPG_KEY_FINGERPRINT; do
+            if [ -z "${!required}" ]; then
+              echo "::error::Required maven-central environment secret '${required}' is empty or unset."
+              exit 1
+            fi
+          done
+
+          fp_clean=$(printf '%s' "$GPG_KEY_FINGERPRINT" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+          if ! [[ "$fp_clean" =~ ^[0-9A-F]{40}$ ]]; then
+            echo "::error::GPG_KEY_FINGERPRINT must be a full 40-character hex fingerprint (got length ${#fp_clean})."
+            exit 1
+          fi
+
+          if ! command -v gpg >/dev/null 2>&1 || ! command -v gpg-agent >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends gnupg gpg-agent
+          fi
+          gpg --version | head -n 2
+
+          gnupg_home=$(mktemp -d /tmp/gnupg-XXXXXX)
+          chmod 700 "$gnupg_home"
+          echo "GNUPGHOME=${gnupg_home}" >> "$GITHUB_ENV"
+          export GNUPGHOME="$gnupg_home"
+
+          cat > "${gnupg_home}/gpg.conf" <<'EOF'
+          use-agent
+          pinentry-mode loopback
+          EOF
+          cat > "${gnupg_home}/gpg-agent.conf" <<'EOF'
+          allow-loopback-pinentry
+          EOF
+          chmod 600 "${gnupg_home}/gpg.conf" "${gnupg_home}/gpg-agent.conf"
+
+          keyfile=$(mktemp "${gnupg_home}/key-XXXXXX")
+          chmod 600 "$keyfile"
+          trap 'rm -f "$keyfile"' EXIT
+
+          if printf '%s' "$GPG_PRIVATE_KEY" | grep -q "BEGIN PGP PRIVATE KEY BLOCK"; then
+            if [ "$(printf '%s\n' "$GPG_PRIVATE_KEY" | wc -l)" -le 1 ] && printf '%s' "$GPG_PRIVATE_KEY" | grep -q '\\n'; then
+              printf '%b\n' "$GPG_PRIVATE_KEY" | tr -d '\r' > "$keyfile"
+            else
+              printf '%s\n' "$GPG_PRIVATE_KEY" | tr -d '\r' > "$keyfile"
+            fi
+          else
+            if ! printf '%s' "$GPG_PRIVATE_KEY" | tr -d '[:space:]' | base64 -d > "$keyfile"; then
+              echo "::error::GPG_PRIVATE_KEY is neither an ASCII-armored PGP private key block nor valid base64."
+              exit 1
+            fi
+          fi
+
+          if [ -n "$GPG_PASSPHRASE" ]; then
+            printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --import "$keyfile"
+          else
+            gpg --batch --yes --import "$keyfile"
+          fi
+
+          if ! gpg --list-secret-keys --with-colons "$fp_clean" | grep -q "^fpr:::::::::${fp_clean}:$"; then
+            echo "::error::Imported GPG key does not contain a secret key matching GPG_KEY_FINGERPRINT."
+            gpg --list-secret-keys --keyid-format=long || true
+            exit 1
+          fi
+
+          key_validity=$(gpg --list-secret-keys --with-colons "$fp_clean" | awk -F: '$1 == "sec" { print $2; exit }')
+          if [ "$key_validity" = "e" ] || [ "$key_validity" = "r" ]; then
+            echo "::error::GPG signing key is expired or revoked (validity='${key_validity}')."
+            exit 1
+          fi
+
+          echo "fingerprint=${fp_clean}" >> "$GITHUB_OUTPUT"
 
       - name: Set release version in pom.xml
         env:
@@ -115,10 +208,11 @@ jobs:
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-          GPG_KEY_FINGERPRINT: ${{ secrets.GPG_KEY_FINGERPRINT }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_KEY_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
         # -DperformRelease=true activates the `release` profile in pom.xml (which enables GPG
         # signing). -Dgpg.keyname uses the full fingerprint to unambiguously pick the signing key.
+        # maven-gpg-plugin 3.2+ reads MAVEN_GPG_PASSPHRASE natively in batch mode.
         run: |
           mvn -B clean deploy -DskipTests \
             -DperformRelease=true \
@@ -132,6 +226,14 @@ jobs:
             target/central-staging/io/github/aptos-labs/japtos/${{ needs.verify.outputs.version }}/japtos-${{ needs.verify.outputs.version }}-sources.jar
             target/central-staging/io/github/aptos-labs/japtos/${{ needs.verify.outputs.version }}/japtos-${{ needs.verify.outputs.version }}-javadoc.jar
             target/central-staging/io/github/aptos-labs/japtos/${{ needs.verify.outputs.version }}/japtos-${{ needs.verify.outputs.version }}.pom
+
+      - name: Clean up GPG home
+        if: always()
+        run: |
+          if [ -n "${GNUPGHOME:-}" ] && [ -d "$GNUPGHOME" ]; then
+            gpgconf --kill gpg-agent || true
+            rm -rf "$GNUPGHOME"
+          fi
 
   bump-version:
     name: Open PR to bump main to next SNAPSHOT
