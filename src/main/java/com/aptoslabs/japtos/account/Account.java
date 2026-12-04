@@ -107,8 +107,10 @@ public abstract class Account {
      *
      * <p>This factory method creates the appropriate account type based on the
      * private key type and legacy flag. For Ed25519 private keys with legacy=true,
-     * it returns an Ed25519Account. Otherwise, it returns a SingleKeyAccount
-     * which supports modern authentication schemes.</p>
+     * it returns an Ed25519Account (legacy address {@code sha3_256(pk || 0x00)}).
+     * Otherwise, it returns a SingleKeyAccount, whose address is the SingleKey
+     * authentication key {@code sha3_256(BCS(AnyPublicKey) || 0x02)} and which signs with
+     * the SingleKey authenticator. The two addresses differ for the same key.</p>
      *
      * @param args the parameters including private key, optional address, and legacy flag
      * @return an Account instance of the appropriate type

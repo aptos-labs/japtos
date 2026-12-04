@@ -14,6 +14,15 @@ server (Java 17+) and on **Android** (API 26+). It provides account management, 
 multi-signature cryptography, BIP39/BIP44 hierarchical deterministic wallets, BCS
 serialization, a REST client, and gas-sponsored (fee payer) transactions.
 
+> [!WARNING]
+> **Breaking change (unreleased):** `SingleKeyAccount` now uses the on-chain SingleKey scheme
+> (AccountAuthenticator variant 2, address `sha3_256(BCS(AnyPublicKey) || 0x02)`), like the
+> TypeScript SDK. Previously it behaved like a legacy Ed25519 account, so **the address it derives
+> for a given key has changed**. If you created accounts with `SingleKeyAccount` (or
+> `Account.fromPrivateKey(new CreateAccountFromPrivateKeyArgs(key, null, false))`) and funded
+> the old address, use `Ed25519Account.fromPrivateKey(key)` or
+> `singleKeyAccount.toLegacyEd25519Account()` to keep controlling it. See [CHANGELOG](CHANGELOG.md).
+
 ## Table of Contents
 
 - [Requirements](#requirements)
@@ -263,6 +272,22 @@ Ed25519Account account = Ed25519Account.fromPrivateKey(privateKey);
 Ed25519Account sameAccount = Ed25519Account.fromPrivateKeyHex("your_private_key_hex");
 ```
 
+The same Ed25519 key controls two different accounts, depending on the authentication scheme:
+
+```java
+import com.aptoslabs.japtos.account.SingleKeyAccount;
+
+// Legacy Ed25519 scheme: address = sha3_256(pk || 0x00), Ed25519 authenticator.
+Ed25519Account legacy = Ed25519Account.fromPrivateKey(privateKey);
+
+// SingleKey scheme (AIP-55; TS SDK SingleKeyAccount):
+// address = sha3_256(0x00 || 0x20 || pk || 0x02), SingleKey authenticator.
+SingleKeyAccount singleKey = SingleKeyAccount.fromPrivateKey(privateKey);
+
+// The legacy account for a SingleKeyAccount's key:
+Ed25519Account sameLegacy = singleKey.toLegacyEd25519Account();
+```
+
 Create a post-quantum SLH-DSA-SHA2-128s account (AIP-137):
 
 ```java
@@ -397,9 +422,10 @@ import com.aptoslabs.japtos.transaction.SignedTransaction;
 import com.aptoslabs.japtos.types.*;
 import java.util.Arrays;
 
-// fromHex requires a fully padded 32-byte (64 hex character) address.
-AccountAddress aptosFramework = AccountAddress.fromHex(
-        "0x0000000000000000000000000000000000000000000000000000000000000001");
+// AIP-40: fromHex accepts the full 64-hex-character form, or the short form of the
+// special addresses 0x0-0xf. Use AccountAddress.fromHexRelaxed("0xb0b") to left-pad
+// other short addresses.
+AccountAddress aptosFramework = AccountAddress.fromHex("0x1");
 
 ModuleId moduleId = new ModuleId(
         aptosFramework,

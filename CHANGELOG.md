@@ -41,6 +41,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   byte-for-byte, including signatures, in `SlhDsaSignedTransactionVectorTest`.
 
 ### Changed
+- **Breaking — derived addresses change:** `SingleKeyAccount` now implements the on-chain
+  SingleKey scheme, as its name and the TypeScript SDK's `SingleKeyAccount` imply. It signs with
+  `SingleKeyAuthenticator` (AccountAuthenticator variant 2 wrapping `AnyPublicKey`/`AnySignature`
+  variant 0, sent as TransactionAuthenticator `SingleSender`) and its address is
+  `sha3_256(BCS(AnyPublicKey) || 0x02)` = `sha3_256(0x00 || 0x20 || pk || 0x02)`. It previously
+  produced the legacy `Ed25519` authenticator (variant 0) and the legacy address
+  `sha3_256(pk || 0x00)`. This also affects `Account.fromPrivateKey(CreateAccountFromPrivateKeyArgs)`
+  with `legacy = false`. **Accounts created this way before now live at the legacy address:**
+  keep using them with `Ed25519Account.fromPrivateKey(key)` or the new
+  `SingleKeyAccount.toLegacyEd25519Account()`. `getPublicKey()` still returns the raw
+  `Ed25519PublicKey`; new `getAnyPublicKey()`, `getAuthenticationKey()`,
+  `SingleKeyAccount.authenticationKey(Ed25519PublicKey)` and
+  `SingleKeyAccount.fromPrivateKey(Ed25519PrivateKey, AccountAddress)`.
+- `AccountAddress.fromHex` now follows AIP-40: besides the 64-hex-character long form it accepts
+  the short form of special addresses `0x0`-`0xf` (e.g. `"0x1"`), as the class Javadoc example
+  already showed. Other short addresses (e.g. `"0xb0b"`) are still rejected, now with a message
+  pointing to the new `AccountAddress.fromHexRelaxed`, which left-pads any 1-64 character
+  address. New `AccountAddress.isSpecial()`.
 - **Breaking:** `Ed25519PrivateKey.toString()` now returns `Ed25519PrivateKey{<redacted>}`
   instead of the `0x`-prefixed key hex, so keys no longer leak through logging or string
   concatenation. Use `toHexString()` (or `Ed25519Account.getPrivateKeyHex()`) to export a key.

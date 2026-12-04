@@ -10,6 +10,7 @@ import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 import com.aptoslabs.japtos.transaction.authenticator.Ed25519Authenticator;
 import com.aptoslabs.japtos.transaction.authenticator.MultiEd25519Authenticator;
 import com.aptoslabs.japtos.transaction.authenticator.MultiKeyAuthenticator;
+import com.aptoslabs.japtos.transaction.authenticator.SingleKeyAuthenticator;
 import com.aptoslabs.japtos.types.EntryFunctionPayload;
 import com.aptoslabs.japtos.types.Identifier;
 import com.aptoslabs.japtos.types.ModuleId;
@@ -117,8 +118,8 @@ class AccountVariantsTest {
         assertTrue(account.verifySignature(msg, sig));
         assertEquals(Ed25519Account.fromPrivateKeyHex(PRIV_HEX).signTransaction(raw), sig);
 
-        assertTrue(account.signWithAuthenticator("m".getBytes()) instanceof Ed25519Authenticator);
-        assertTrue(account.signTransactionWithAuthenticator(raw) instanceof Ed25519Authenticator);
+        assertTrue(account.signWithAuthenticator("m".getBytes()) instanceof SingleKeyAuthenticator);
+        assertTrue(account.signTransactionWithAuthenticator(raw) instanceof SingleKeyAuthenticator);
     }
 
     @Test
@@ -133,10 +134,10 @@ class AccountVariantsTest {
                 AccountAddress.fromHex("0x87bb6fc8249b14a73e23dcd0ac6a775cbbdbc099d66b6c62e951fd2bd2d73e0f"),
                 0L,
                 new EntryFunctionPayload(
-                        new ModuleId(AccountAddress.fromHex("0x" + "0".repeat(63) + "1"), new Identifier("aptos_account")),
+                        new ModuleId(AccountAddress.fromHex("0x1"), new Identifier("aptos_account")),
                         new Identifier("transfer"),
                         List.of(),
-                        List.of(new TransactionArgument.AccountAddress(AccountAddress.fromHex("0x" + "0".repeat(61) + "b0b")),
+                        List.of(new TransactionArgument.AccountAddress(AccountAddress.fromHexRelaxed("0xb0b")),
                                 new TransactionArgument.U64(1000L))),
                 200000L, 100L, 1900000000L, 4L);
         assertEquals("b5e97db07fa0bd0e5598aa3643a9bc6f6693bddc1a9fec9e674a461eaa00b193"
