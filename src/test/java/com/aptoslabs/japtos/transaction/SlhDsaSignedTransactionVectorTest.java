@@ -60,8 +60,7 @@ class SlhDsaSignedTransactionVectorTest {
 
     /** Parses a (possibly short, e.g. {@code 0xb0b}) address literal. */
     private static AccountAddress address(String literal) {
-        String hex = literal.startsWith("0x") ? literal.substring(2) : literal;
-        return AccountAddress.fromHex("0".repeat(64 - hex.length()) + hex);
+        return AccountAddress.fromHexRelaxed(literal);
     }
 
     private static String str(JsonObject o, String field) {

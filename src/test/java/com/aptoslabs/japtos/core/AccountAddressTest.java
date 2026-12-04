@@ -73,4 +73,42 @@ class AccountAddressTest {
         assertNotEquals(a, "not an address");
         assertEquals(a, a);
     }
+
+    @Test
+    @DisplayName("fromHex accepts the short form of special addresses 0x0-0xf (AIP-40)")
+    void fromHexShortSpecial() {
+        assertEquals(AccountAddress.fromHex("0x" + ONE), AccountAddress.fromHex("0x1"));
+        assertEquals(AccountAddress.zero(), AccountAddress.fromHex("0x0"));
+        assertEquals("0x" + "0".repeat(63) + "f", AccountAddress.fromHex("0xF").toString());
+        assertEquals(AccountAddress.fromHex("0x1"), AccountAddress.fromHex("1"));
+        assertTrue(AccountAddress.fromHex("0xa").isSpecial());
+    }
+
+    @Test
+    @DisplayName("fromHex rejects short non-special addresses with a pointer to fromHexRelaxed")
+    void fromHexRejectsShortNonSpecial() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> AccountAddress.fromHex("0xb0b"));
+        assertTrue(e.getMessage().contains("fromHexRelaxed"), e.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHex("0x01"));
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHex("0x10"));
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHex("0x"));
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHex("0x" + ONE + "00"));
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHex("0xg"));
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHex(null));
+    }
+
+    @Test
+    @DisplayName("fromHexRelaxed left-pads any 1-64 character address")
+    void fromHexRelaxed() {
+        assertEquals("0x" + "0".repeat(61) + "b0b", AccountAddress.fromHexRelaxed("0xb0b").toString());
+        assertEquals("0x" + "0".repeat(62) + "10", AccountAddress.fromHexRelaxed("10").toString());
+        assertEquals(AccountAddress.fromHex("0x1"), AccountAddress.fromHexRelaxed("0x01"));
+        assertEquals(AccountAddress.fromHex("0x" + ONE), AccountAddress.fromHexRelaxed("0x" + ONE));
+        assertFalse(AccountAddress.fromHexRelaxed("0xb0b").isSpecial());
+        assertFalse(AccountAddress.fromHexRelaxed("0x10").isSpecial());
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHexRelaxed("0x"));
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHexRelaxed("0x" + ONE + "0"));
+        assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHexRelaxed("0xzz"));
+    }
 }

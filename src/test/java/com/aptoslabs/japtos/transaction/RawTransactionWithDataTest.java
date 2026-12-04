@@ -33,7 +33,7 @@ class RawTransactionWithDataTest {
     private static RawTransaction raw(AccountAddress sender) {
         return new RawTransaction(sender, 3L,
                 new EntryFunctionPayload(
-                        new ModuleId(AccountAddress.fromHex("0x" + "0".repeat(63) + "1"), new Identifier("coin")),
+                        new ModuleId(AccountAddress.fromHex("0x1"), new Identifier("coin")),
                         new Identifier("transfer"),
                         List.of(),
                         List.of(new TransactionArgument.U64(1L))),
