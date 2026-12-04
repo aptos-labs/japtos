@@ -170,7 +170,7 @@ public class RawTransaction implements Serializable {
      * {@code sha3_256("APTOS::RawTransaction") || BCS(RawTransaction)}.
      *
      * <p>This matches aptos-core's {@code signing_message(&RawTransaction)}. Fee-payer and
-     * multi-agent transactions sign the {@code RawTransactionWithData} message instead.</p>
+     * multi-agent transactions sign {@link RawTransactionWithData#signingMessage()} instead.</p>
      *
      * @return the signing message bytes
      */

@@ -7,6 +7,7 @@ import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
 import com.aptoslabs.japtos.core.crypto.SlhDsaSha2128sPrivateKey;
 import com.aptoslabs.japtos.transaction.RawTransaction;
+import com.aptoslabs.japtos.transaction.RawTransactionWithData;
 import com.aptoslabs.japtos.transaction.SignedTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 
@@ -294,6 +295,10 @@ public abstract class Account {
      * that can be used to create a SignedTransaction. The authenticator includes
      * both the signature and the necessary authentication information.</p>
      *
+     * <p>This signs the single-sender message {@link RawTransaction#signingMessage()}. For
+     * fee-payer or multi-agent transactions use
+     * {@link #signTransactionWithAuthenticator(RawTransactionWithData)} instead.</p>
+     *
      * @param transaction the raw transaction to sign
      * @return an AccountAuthenticator for the signed transaction
      * @throws Exception if transaction signing fails
@@ -330,6 +335,34 @@ public abstract class Account {
      * @see Signature
      */
     public abstract Signature signTransaction(RawTransaction transaction) throws Exception;
+
+    /**
+     * Signs a multi-agent or fee-payer transaction and returns this account's authenticator.
+     *
+     * <p>Signs {@link RawTransactionWithData#signingMessage()}, i.e.
+     * {@code sha3_256("APTOS::RawTransactionWithData") || BCS(RawTransactionWithData)}. The sender,
+     * every secondary signer and the fee payer each call this on the same {@code transaction};
+     * combine the results with {@link SignedTransaction#multiAgent(RawTransactionWithData, AccountAuthenticator, java.util.List)}
+     * or {@link SignedTransaction#feePayer(RawTransactionWithData, AccountAuthenticator, java.util.List, AccountAuthenticator)}.</p>
+     *
+     * @param transaction the multi-agent or fee-payer message
+     * @return this account's authenticator over the message
+     */
+    public AccountAuthenticator signTransactionWithAuthenticator(RawTransactionWithData transaction) {
+        return signWithAuthenticator(transaction.signingMessage());
+    }
+
+    /**
+     * Signs a multi-agent or fee-payer transaction and returns just the signature over
+     * {@link RawTransactionWithData#signingMessage()}.
+     *
+     * @param transaction the multi-agent or fee-payer message
+     * @return the signature
+     * @see #signTransactionWithAuthenticator(RawTransactionWithData)
+     */
+    public Signature signTransaction(RawTransactionWithData transaction) {
+        return sign(transaction.signingMessage());
+    }
 
     /**
      * Verifies a signature against a message using this account's public key.

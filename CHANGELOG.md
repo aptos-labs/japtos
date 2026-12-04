@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SlhDsaSha2128sAccount.getPrivateKeyAIP80String()`.
 - `MultiKeyPublicKey` (scheme 3, `vector<AnyPublicKey> || u8 threshold`) and
   `MultiKeyAccount.getMultiKeyPublicKey()`, which returns the account's actual public key.
+- Account-level multi-agent and fee-payer signing: `RawTransactionWithData` (`multiAgent` /
+  `feePayer`, salt `APTOS::RawTransactionWithData`, aptos-core enum layout) with
+  `signingMessage()`, `Account.signTransactionWithAuthenticator(RawTransactionWithData)` /
+  `Account.signTransaction(RawTransactionWithData)` for every account type, and
+  `SignedTransaction.multiAgent(...)` / `SignedTransaction.feePayer(...)` assembling
+  TransactionAuthenticator `MultiAgent` (2) / `FeePayer` (3)
+  (`TransactionAuthenticatorMultiAgent`, `TransactionAuthenticatorFeePayer`).
+  `SignedTransaction.getTransactionAuthenticator()` exposes the serialized authenticator.
 
 ### Changed
 - **Breaking:** `Ed25519PrivateKey.toString()` now returns `Ed25519PrivateKey{<redacted>}`

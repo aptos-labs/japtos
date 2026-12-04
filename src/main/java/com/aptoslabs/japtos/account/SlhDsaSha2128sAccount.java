@@ -7,9 +7,6 @@ import com.aptoslabs.japtos.core.crypto.SlhDsaSha2128sSignature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 import com.aptoslabs.japtos.transaction.authenticator.SingleKeyAuthenticator;
-import com.aptoslabs.japtos.utils.CryptoUtils;
-
-import java.nio.charset.StandardCharsets;
 
 /**
  * SingleKey account backed by an SLH-DSA-SHA2-128s (post-quantum, AIP-137)
@@ -25,11 +22,14 @@ import java.nio.charset.StandardCharsets;
  * <p>{@link #signTransaction(RawTransaction)} and
  * {@link #signTransactionWithAuthenticator(RawTransaction)} sign the single-sender
  * signing message {@code sha3_256("APTOS::RawTransaction") || BCS(RawTransaction)}.
- * They must not be used for fee-payer or multi-agent transactions, whose signing
- * message is {@code sha3_256("APTOS::RawTransactionWithData") || BCS(RawTransactionWithData)}.
- * As with {@link Ed25519Account}, sign those by building the message yourself (e.g. from
- * {@link com.aptoslabs.japtos.transaction.FeePayerRawTransaction#bcsToBytes()}) and
- * passing it to {@link #signWithAuthenticator(byte[])}.</p>
+ * For fee-payer or multi-agent transactions, whose signing message is
+ * {@code sha3_256("APTOS::RawTransactionWithData") || BCS(RawTransactionWithData)}, use
+ * {@link #signTransactionWithAuthenticator(com.aptoslabs.japtos.transaction.RawTransactionWithData)}
+ * and assemble the result with
+ * {@link com.aptoslabs.japtos.transaction.SignedTransaction#feePayer(com.aptoslabs.japtos.transaction.RawTransactionWithData,
+ * AccountAuthenticator, java.util.List, AccountAuthenticator)} or
+ * {@link com.aptoslabs.japtos.transaction.SignedTransaction#multiAgent(com.aptoslabs.japtos.transaction.RawTransactionWithData,
+ * AccountAuthenticator, java.util.List)}.</p>
  *
  * <p>Usage requires the on-chain feature flag {@code SLH_DSA_SHA2_128S_SIGNATURE} (107).
  * SLH-DSA-SHA2-128s signing is slow (roughly 0.2&ndash;1&nbsp;s per signature on a typical
@@ -98,13 +98,7 @@ public class SlhDsaSha2128sAccount extends Account {
 
     @Override
     public SlhDsaSha2128sSignature signTransaction(RawTransaction transaction) throws Exception {
-        byte[] domain = "APTOS::RawTransaction".getBytes(StandardCharsets.UTF_8);
-        byte[] prefixHash = CryptoUtils.sha3_256(domain);
-        byte[] txnBytes = transaction.bcsToBytes();
-        byte[] signingMessage = new byte[prefixHash.length + txnBytes.length];
-        System.arraycopy(prefixHash, 0, signingMessage, 0, prefixHash.length);
-        System.arraycopy(txnBytes, 0, signingMessage, prefixHash.length, txnBytes.length);
-        return privateKey.sign(signingMessage);
+        return privateKey.sign(transaction.signingMessage());
     }
 
     public SlhDsaSha2128sPrivateKey getPrivateKey() {

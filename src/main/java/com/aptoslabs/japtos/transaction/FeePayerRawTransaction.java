@@ -12,6 +12,10 @@ import java.util.List;
  * Represents a raw transaction with fee payer for signing purposes.
  * This structure is used to generate the signing message for fee payer transactions.
  * It matches the TypeScript SDK's FeePayerRawTransaction format.
+ *
+ * <p>Prefer {@link RawTransactionWithData#feePayer}, which also computes the signing message
+ * and can be signed directly with
+ * {@link com.aptoslabs.japtos.account.Account#signTransactionWithAuthenticator(RawTransactionWithData)}.</p>
  */
 public class FeePayerRawTransaction implements Serializable {
     private static final int TRANSACTION_VARIANT_FEE_PAYER = 1;

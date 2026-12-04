@@ -31,6 +31,7 @@ serialization, a REST client, and gas-sponsored (fee payer) transactions.
   - [Message Signing](#message-signing)
   - [Move `Option` Parameters](#move-option-parameters)
   - [Gas Station (Sponsored Transactions)](#gas-station-sponsored-transactions)
+  - [Sponsored (fee-payer) and multi-agent transactions](#sponsored-fee-payer-and-multi-agent-transactions)
 - [Networks](#networks)
 - [API Reference](#api-reference)
 - [Building from Source](#building-from-source)
@@ -289,8 +290,8 @@ Notes on SLH-DSA-SHA2-128s:
   7,856 bytes, so avoid signing on latency-sensitive threads (e.g. an Android UI thread).
 - Supported via SingleKey accounts and as signers of a `MultiKeyAccount`.
 - `signTransaction` uses the single-sender signing message; for fee-payer or multi-agent
-  transactions, sign `sha3_256("APTOS::RawTransactionWithData") || BCS(FeePayerRawTransaction)`
-  with `signWithAuthenticator`, as for Ed25519.
+  transactions, sign a `RawTransactionWithData` with `signTransactionWithAuthenticator`, as
+  for any other account (see [Sponsored transactions](#sponsored-fee-payer-and-multi-agent-transactions)).
 
 ### Hierarchical Deterministic Wallets
 
@@ -584,39 +585,46 @@ AptosClient submitterClient = new AptosClient(submitterConfig);
 When using a gas station you must sign with the fee payer context:
 
 ```java
-import com.aptoslabs.japtos.transaction.FeePayerRawTransaction;
+import com.aptoslabs.japtos.transaction.RawTransactionWithData;
 import com.aptoslabs.japtos.transaction.SignedTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
-import com.aptoslabs.japtos.transaction.authenticator.Ed25519Authenticator;
 import com.aptoslabs.japtos.client.dto.PendingTransaction;
-import com.aptoslabs.japtos.core.crypto.Signature;
-import com.aptoslabs.japtos.utils.CryptoUtils;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 // rawTx, account, and feePayerAddress come from the transaction and gas-station
 // setup examples above; submitterClient is the gas-station-backed client.
-FeePayerRawTransaction feePayerTxn = new FeePayerRawTransaction(
+RawTransactionWithData feePayerTxn = RawTransactionWithData.feePayer(
         rawTx,
-        List.of(),        // secondary signers
+        List.of(),        // secondary signer addresses
         feePayerAddress);
 
-byte[] feePayerBytes = feePayerTxn.bcsToBytes();
-byte[] domain = "APTOS::RawTransactionWithData".getBytes(StandardCharsets.UTF_8);
-byte[] prefixHash = CryptoUtils.sha3_256(domain);
-
-byte[] signingMessage = new byte[prefixHash.length + feePayerBytes.length];
-System.arraycopy(prefixHash, 0, signingMessage, 0, prefixHash.length);
-System.arraycopy(feePayerBytes, 0, signingMessage, prefixHash.length, feePayerBytes.length);
-
-Signature signature = account.sign(signingMessage);
-AccountAuthenticator auth = new Ed25519Authenticator(account.getPublicKey(), signature);
+// Signs sha3_256("APTOS::RawTransactionWithData") || BCS(feePayerTxn)
+AccountAuthenticator auth = account.signTransactionWithAuthenticator(feePayerTxn);
 SignedTransaction signedTx = new SignedTransaction(rawTx, auth);
 
 // Submit through the gas-station-backed client; the fee payer covers gas, so the
 // signer's APT balance is unchanged.
 PendingTransaction pending = submitterClient.submitTransaction(signedTx);
 ```
+
+### Sponsored (fee-payer) and multi-agent transactions
+
+When you hold the fee payer's key yourself, every party signs the same
+`RawTransactionWithData` and `SignedTransaction.feePayer` assembles the
+`FeePayer` transaction authenticator:
+
+```java
+RawTransactionWithData data = RawTransactionWithData.feePayer(
+        rawTx, List.of(), feePayer.getAccountAddress());
+AccountAuthenticator senderAuth = sender.signTransactionWithAuthenticator(data);
+AccountAuthenticator feePayerAuth = feePayer.signTransactionWithAuthenticator(data);
+SignedTransaction signedTx = SignedTransaction.feePayer(data, senderAuth, List.of(), feePayerAuth);
+client.submitTransaction(signedTx);
+```
+
+Multi-agent transactions work the same way with `RawTransactionWithData.multiAgent(rawTx,
+secondaryAddresses)` and `SignedTransaction.multiAgent(data, senderAuth, secondaryAuths)`.
+This works for every account type (Ed25519, SLH-DSA-SHA2-128s, MultiKey, ...).
 
 ## Networks
 
@@ -655,7 +663,7 @@ Key types:
 | ----------- | ----------------------------------------------------------------------- |
 | Accounts    | `Account`, `Ed25519Account`, `SlhDsaSha2128sAccount`, `MultiEd25519Account`, `MultiKeyAccount` |
 | Crypto      | `Ed25519PrivateKey`, `Ed25519PublicKey`, `SlhDsaSha2128sPrivateKey`, `SlhDsaSha2128sPublicKey`, `SlhDsaSha2128sSignature`, `AnyPublicKey`, `AnySignature`, `KeylessPublicKey`, `Signature` |
-| Transactions| `RawTransaction`, `SignedTransaction`, `TransactionPayload`, `EntryFunctionPayload`, `FeePayerRawTransaction` |
+| Transactions| `RawTransaction`, `RawTransactionWithData`, `SignedTransaction`, `TransactionPayload`, `EntryFunctionPayload`, `FeePayerRawTransaction` |
 | Types       | `AccountAddress`, `ModuleId`, `Identifier`, `TypeTag`, `StructTag`, `TransactionArgument`, `MoveOption` |
 | Client      | `AptosClient`, `AptosConfig`                                            |
 | Utilities   | `Bip39Utils`, `Bip44Utils`, `HexUtils`, `CryptoUtils`, `Logger`         |
@@ -718,7 +726,7 @@ uploads to [Codecov](https://codecov.io/gh/aptos-labs/japtos).
 
 - Confirm the API key is valid and funded.
 - Confirm the fee payer address matches the gas station configuration.
-- Sign with the `APTOS::RawTransactionWithData` domain prefix for fee payer transactions.
+- Sign a `RawTransactionWithData.feePayer(...)` (salt `APTOS::RawTransactionWithData`), not the `RawTransaction`.
 
 **Network connection issues**
 
