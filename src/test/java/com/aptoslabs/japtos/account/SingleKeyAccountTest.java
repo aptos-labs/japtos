@@ -164,4 +164,11 @@ class SingleKeyAccountTest {
         byte[] msg = "m".getBytes(StandardCharsets.UTF_8);
         assertNotNull(multi.signWithAuthenticator(msg));
     }
+
+    @Test
+    @DisplayName("fromPrivateKey rejects a null private key")
+    void rejectsNullPrivateKey() {
+        assertThrows(IllegalArgumentException.class, () -> SingleKeyAccount.fromPrivateKey((Ed25519PrivateKey) null));
+        assertThrows(IllegalArgumentException.class, () -> SingleKeyAccount.fromPrivateKey((Ed25519PrivateKey) null, null));
+    }
 }

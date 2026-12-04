@@ -182,4 +182,26 @@ class SlhDsaSha2128sHardeningTest {
         assertEquals(key, priv);
         assertNotEquals(key, SlhDsaSha2128sPrivateKey.generate());
     }
+
+    @Test
+    @DisplayName("strict AIP-80 parsing accepts an upper-case 0X after the prefix")
+    void strictAip80UpperCaseHexPrefix() {
+        SlhDsaSha2128sPrivateKey parsed =
+                SlhDsaSha2128sPrivateKey.fromHex(SlhDsaSha2128sPrivateKey.AIP80_PREFIX + "0X" + SEED_48, true);
+        assertEquals(key, parsed);
+        SlhDsaSha2128sPublicKey pub = key.publicKey();
+        assertEquals(pub, SlhDsaSha2128sPublicKey.fromHex(
+                SlhDsaSha2128sPublicKey.AIP80_PREFIX + "0X" + HexUtils.bytesToHex(pub.toBytes()), true));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromHex(SlhDsaSha2128sPrivateKey.AIP80_PREFIX + SEED_48, true));
+    }
+
+    @Test
+    @DisplayName("private key equals rejects null and other types")
+    void privateKeyEqualsOtherTypes() {
+        assertEquals(key, key);
+        assertNotEquals(key, null);
+        assertNotEquals(key, (Object) key.publicKey());
+        assertNotEquals(key, (Object) SEED_48);
+    }
 }

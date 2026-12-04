@@ -294,8 +294,8 @@ public class MultiKeyAccount extends Account {
             // Serialize vector of public keys as AnyPublicKey
             serializer.serializeU32AsUleb128(publicKeys.size()); // Vector length
             for (PublicKey pk : publicKeys) {
-                // Wrap in AnyPublicKey and serialize
-                AnyPublicKey anyPk = new AnyPublicKey(pk);
+                // Wrap in AnyPublicKey (unless already wrapped) and serialize
+                AnyPublicKey anyPk = pk instanceof AnyPublicKey any ? any : new AnyPublicKey(pk);
                 anyPk.serialize(serializer);
             }
 

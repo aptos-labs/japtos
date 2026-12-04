@@ -15,6 +15,8 @@ import com.aptoslabs.japtos.types.Identifier;
 import com.aptoslabs.japtos.types.ModuleId;
 import com.aptoslabs.japtos.types.TransactionArgument;
 import com.aptoslabs.japtos.types.TransactionPayload;
+import com.aptoslabs.japtos.transaction.authenticator.TransactionAuthenticatorFeePayer;
+import com.aptoslabs.japtos.transaction.authenticator.TransactionAuthenticatorMultiAgent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -99,5 +101,43 @@ class SignedTransactionTest {
             public void serialize(com.aptoslabs.japtos.bcs.Serializer s) { }
         };
         assertThrows(IllegalArgumentException.class, () -> new SignedTransaction(raw, bogus));
+    }
+
+    @Test
+    @DisplayName("multi-agent and fee-payer transactions expose the sender's authenticator")
+    void multiAgentAndFeePayerGetAuthenticator() {
+        Ed25519Account sender = Account.generate();
+        Ed25519Account second = Account.generate();
+        Ed25519Account payer = Account.generate();
+        RawTransaction raw = raw(sender.getAccountAddress());
+
+        RawTransactionWithData maData = RawTransactionWithData.multiAgent(raw, List.of(second.getAccountAddress()));
+        AccountAuthenticator senderAuth = sender.signWithAuthenticator(maData.signingMessage());
+        AccountAuthenticator secondAuth = second.signWithAuthenticator(maData.signingMessage());
+        SignedTransaction ma = SignedTransaction.multiAgent(maData, senderAuth, List.of(secondAuth));
+        assertSame(senderAuth, ma.getAuthenticator());
+        assertTrue(ma.getTransactionAuthenticator() instanceof TransactionAuthenticatorMultiAgent);
+
+        RawTransactionWithData fpData = RawTransactionWithData.feePayer(raw, List.of(), payer.getAccountAddress());
+        AccountAuthenticator fpSender = sender.signWithAuthenticator(fpData.signingMessage());
+        AccountAuthenticator fpPayer = payer.signWithAuthenticator(fpData.signingMessage());
+        SignedTransaction fp = SignedTransaction.feePayer(fpData, fpSender, List.of(), fpPayer);
+        assertSame(fpSender, fp.getAuthenticator());
+        TransactionAuthenticatorFeePayer fpAuth = (TransactionAuthenticatorFeePayer) fp.getTransactionAuthenticator();
+        assertEquals(payer.getAccountAddress(), fpAuth.getFeePayerAddress());
+        assertSame(fpPayer, fpAuth.getFeePayerSigner());
+    }
+
+    @Test
+    @DisplayName("multiAgent/feePayer reject a message of the other kind")
+    void factoriesRejectWrongMessageKind() {
+        Ed25519Account sender = Account.generate();
+        RawTransaction raw = raw(sender.getAccountAddress());
+        RawTransactionWithData ma = RawTransactionWithData.multiAgent(raw, List.of());
+        RawTransactionWithData fp = RawTransactionWithData.feePayer(raw, List.of(), sender.getAccountAddress());
+        AccountAuthenticator auth = sender.signWithAuthenticator(new byte[]{1});
+
+        assertThrows(IllegalArgumentException.class, () -> SignedTransaction.multiAgent(fp, auth, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> SignedTransaction.feePayer(ma, auth, List.of(), auth));
     }
 }

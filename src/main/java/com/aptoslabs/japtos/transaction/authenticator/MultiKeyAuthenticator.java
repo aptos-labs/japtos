@@ -66,8 +66,8 @@ public class MultiKeyAuthenticator implements AccountAuthenticator {
         // Serialize MultiKeyPublicKey: vector<AnyPublicKey> + u8 threshold
         serializer.serializeU32AsUleb128(publicKeys.size());
         for (PublicKey pk : publicKeys) {
-            // Wrap in AnyPublicKey and serialize
-            AnyPublicKey anyPk = new AnyPublicKey(pk);
+            // Wrap in AnyPublicKey (unless already wrapped) and serialize
+            AnyPublicKey anyPk = pk instanceof AnyPublicKey any ? any : new AnyPublicKey(pk);
             anyPk.serialize(serializer);
         }
         serializer.serializeU8((byte) threshold);

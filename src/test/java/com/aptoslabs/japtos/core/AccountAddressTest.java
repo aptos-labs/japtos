@@ -111,4 +111,11 @@ class AccountAddressTest {
         assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHexRelaxed("0x" + ONE + "0"));
         assertThrows(IllegalArgumentException.class, () -> AccountAddress.fromHexRelaxed("0xzz"));
     }
+
+    @Test
+    @DisplayName("an upper-case 0X prefix is accepted like 0x")
+    void upperCasePrefix() {
+        assertEquals(AccountAddress.fromHex("0x1"), AccountAddress.fromHex("0X1"));
+        assertEquals(AccountAddress.fromHexRelaxed("0xabc"), AccountAddress.fromHexRelaxed("0Xabc"));
+    }
 }
