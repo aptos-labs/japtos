@@ -10,18 +10,22 @@
 
 A pure-Java SDK for building on the [Aptos](https://aptos.dev/) blockchain. Japtos has no
 runtime dependency on the JVM-only parts of the platform, so the same artifact runs on the
-server (Java 17+) and on **Android** (API 26+). It provides account management, Ed25519 and
-multi-signature cryptography, BIP39/BIP44 hierarchical deterministic wallets, BCS
-serialization, a REST client, and gas-sponsored (fee payer) transactions.
+server (Java 17+) and on **Android** (API 26+). It provides account management, Ed25519,
+post-quantum SLH-DSA-SHA2-128s, and multi-signature cryptography, BIP39/BIP44 hierarchical
+deterministic wallets, BCS serialization, a REST client, and gas-sponsored (fee payer)
+transactions.
 
 > [!WARNING]
-> **Breaking change (unreleased):** `SingleKeyAccount` now uses the on-chain SingleKey scheme
-> (AccountAuthenticator variant 2, address `sha3_256(BCS(AnyPublicKey) || 0x02)`), like the
-> TypeScript SDK. Previously it behaved like a legacy Ed25519 account, so **the address it derives
-> for a given key has changed**. If you created accounts with `SingleKeyAccount` (or
-> `Account.fromPrivateKey(new CreateAccountFromPrivateKeyArgs(key, null, false))`) and funded
-> the old address, use `Ed25519Account.fromPrivateKey(key)` or
-> `singleKeyAccount.toLegacyEd25519Account()` to keep controlling it. See [CHANGELOG](CHANGELOG.md).
+> **Breaking changes in 2.0.0:**
+> - `SingleKeyAccount` now uses the on-chain SingleKey scheme
+>   (AccountAuthenticator variant 2, address `sha3_256(BCS(AnyPublicKey) || 0x02)`), like the
+>   TypeScript SDK. Previously it behaved like a legacy Ed25519 account, so **the address it derives
+>   for a given key has changed**. If you created accounts with `SingleKeyAccount` (or
+>   `Account.fromPrivateKey(new CreateAccountFromPrivateKeyArgs(key, null, false))`) and funded
+>   the old address, use `Ed25519Account.fromPrivateKey(key)` or
+>   `singleKeyAccount.toLegacyEd25519Account()` to keep controlling it.
+> - Japtos `2.0.0` adopts the [Aptos Innovation-Enabling Source Code License](LICENSE)
+>   (replacing Apache License 2.0). See [CHANGELOG](CHANGELOG.md) for full details.
 
 ## Table of Contents
 
@@ -74,7 +78,7 @@ badge above as the latest release.
 <dependency>
   <groupId>io.github.aptos-labs</groupId>
   <artifactId>japtos</artifactId>
-  <version>1.2.0</version>
+  <version>2.0.0</version>
 </dependency>
 ```
 
@@ -86,7 +90,7 @@ Kotlin DSL (`build.gradle.kts`):
 
 ```kotlin
 dependencies {
-    implementation("io.github.aptos-labs:japtos:1.2.0")
+    implementation("io.github.aptos-labs:japtos:2.0.0")
 }
 ```
 
@@ -94,7 +98,7 @@ Groovy DSL (`build.gradle`):
 
 ```groovy
 dependencies {
-    implementation 'io.github.aptos-labs:japtos:1.2.0'
+    implementation 'io.github.aptos-labs:japtos:2.0.0'
 }
 ```
 
@@ -134,7 +138,7 @@ android {
 }
 
 dependencies {
-    implementation("io.github.aptos-labs:japtos:1.2.0")
+    implementation("io.github.aptos-labs:japtos:2.0.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.2")
 }
 ```
@@ -314,6 +318,7 @@ Notes on SLH-DSA-SHA2-128s:
 - Signing is slow (roughly 0.2–1 s per signature on a typical JVM) and signatures are
   7,856 bytes, so avoid signing on latency-sensitive threads (e.g. an Android UI thread).
 - Supported via SingleKey accounts and as signers of a `MultiKeyAccount`.
+- Mnemonic / HD key derivation for SLH-DSA-SHA2-128s is deferred until the derivation standard is finalized.
 - `signTransaction` uses the single-sender signing message; for fee-payer or multi-agent
   transactions, sign a `RawTransactionWithData` with `signTransactionWithAuthenticator`, as
   for any other account (see [Sponsored transactions](#sponsored-fee-payer-and-multi-agent-transactions)).

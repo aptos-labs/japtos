@@ -134,12 +134,17 @@ jobs:
             target/central-staging/io/github/aptos-labs/japtos/${{ needs.verify.outputs.version }}/japtos-${{ needs.verify.outputs.version }}.pom
 
   bump-version:
-    name: Bump main to next SNAPSHOT
+    name: Open PR to bump main to next SNAPSHOT
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [verify, publish]
+    # Non-blocking: the artifact is already staged on Maven Central; main rulesets require PRs,
+    # signed commits, and status checks (and org settings may disable bot PR creation).
+    continue-on-error: true
     # Isolated from the deploy step so third-party Maven plugins never see a write-scoped token.
     permissions:
       contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -151,13 +156,15 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Bump pom.xml to next SNAPSHOT
+      - name: Open PR bumping pom.xml to next SNAPSHOT
         env:
           CURRENT_VERSION: ${{ needs.verify.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           IFS='.' read -r major minor patch <<< "$CURRENT_VERSION"
           next="${major}.${minor}.$((patch + 1))-SNAPSHOT"
+          branch="chore/bump-version-${next}"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -166,24 +173,16 @@ jobs:
             echo "pom.xml already at $next; nothing to commit"
             exit 0
           fi
+
+          git checkout -b "$branch"
           git add pom.xml
           git commit -m "chore: bump version to ${next} after ${CURRENT_VERSION} release"
+          git push -u origin "$branch"
 
-          # main can advance while the publish job runs. Rebase + retry on push contention;
-          # bail loudly if a rebase conflict appears (means someone else also touched pom.xml).
-          for attempt in 1 2 3 4 5; do
-            if git push origin main; then
-              echo "Pushed bump on attempt $attempt"
-              exit 0
-            fi
-            echo "Push rejected on attempt $attempt; fetching latest main and rebasing..."
-            git fetch origin main
-            if ! git rebase origin/main; then
-              git rebase --abort
-              echo "::error::Rebase onto origin/main produced a conflict; manual intervention required"
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
-          echo "::error::Failed to push bump after 5 attempts"
-          exit 1
+          if ! gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "chore: bump version to ${next}" \
+            --body "Post-release version bump after releasing \`v${CURRENT_VERSION}\`."; then
+            echo "::warning::Pushed branch '${branch}' but could not open PR automatically (check repository Actions PR permissions). Open a PR manually to bump pom.xml to ${next}."
+          fi

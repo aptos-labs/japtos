@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-04
+
 ### Added
 - SLH-DSA-SHA2-128s post-quantum signature support (AIP-137), modeled on
   aptos-ts-sdk PR #802 and PR #1000: key generation, signing/verification via
@@ -39,8 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared aptos-core signed-transaction vectors (`slh_dsa_sha2_128s_signed_txn_vectors.json`:
   SingleKey SLH-DSA sender, SLH-DSA sender with Ed25519 fee payer, 2-of-2 MultiKey) are checked
   byte-for-byte, including signatures, in `SlhDsaSignedTransactionVectorTest`.
+- Automated Maven Central publishing workflow with GPG signing, SLSA build provenance
+  attestations, manual Central Portal approval, and unit/integration CI profiles with JaCoCo
+  coverage.
 
 ### Changed
+- **Breaking — license change:** Adopted the Aptos Innovation-Enabling Source Code License
+  (replacing Apache License 2.0). Added a top-level `LICENSE` file, bundled it into
+  `META-INF/LICENSE` in the published JAR, and updated the `pom.xml` license metadata. Each
+  released version automatically converts to Apache License 2.0 four years after publication.
 - **Breaking — derived addresses change:** `SingleKeyAccount` now implements the on-chain
   SingleKey scheme, as its name and the TypeScript SDK's `SingleKeyAccount` imply. It signs with
   `SingleKeyAuthenticator` (AccountAuthenticator variant 2 wrapping `AnyPublicKey`/`AnySignature`
@@ -68,19 +77,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every signer (previously only the first, which produced an authenticator whose signature
   count did not match its bitmap when there was more than one signer).
 - Updated Maven dependencies and plugins to their latest stable versions, including
-  JUnit 5.11.0 → 6.1.3 (major; requires Java 17, which the SDK already targets),
-  Gson 2.15.0, BouncyCastle 1.87, SLF4J 2.0.20, and Mockito 5.24.0. OkHttp is
+  BouncyCastle 1.82 → 1.87, Gson 2.15.0, SLF4J 2.0.20, JUnit 5.11.0 → 6.1.3 (test scope;
+  major bump requiring Java 17, which the SDK already targets), and Mockito 5.24.0. OkHttp is
   intentionally held at 4.12.0 (see `pom.xml` comment): OkHttp 5 splits into
   JVM/Android artifacts that a single Android-compatible jar cannot adopt safely yet.
-- Adopted the Aptos Innovation-Enabling Source Code License (replacing Apache License 2.0).
-  Added a top-level `LICENSE` file, bundled it into the published jar, and updated the
-  `pom.xml` license metadata.
 
 ### Deprecated
 - `MultiKeyAccount.getPublicKey()` returns only the first Ed25519 key (and throws when there is
   none); use `getMultiKeyPublicKey()` or `getPublicKeys()`.
 
 ### Fixed
+- Fixed `Transaction.toBcsBytes()` returning empty bytes (#16).
+- Fixed `TransactionArgument` `U128` and `U256` tagged `serialize()` encoding values big-endian
+  instead of little-endian, and rejected negative or oversized values (#16).
+- Fixed `MultiEd25519PublicKey.authKey()`, `MultiEd25519Authenticator.getAuthenticationKey()`,
+  and `MultiKeyAuthenticator.getAuthenticationKey()` deriving authentication keys from only the
+  first public key instead of matching the multi-signature account address (#16).
 - `MultiKeyAuthenticator` now encodes the signatures bitmap as aptos-core's `BitVec` does,
   `ceil(num_public_keys / 8)` bytes, instead of a fixed 4 bytes. Both are accepted on chain, but
   only the canonical form produces the same transaction bytes and hash as aptos-core (and the
@@ -93,6 +105,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AnyPublicKey.deserialize` / `AnySignature.deserialize` raise a descriptive `IOException` for
   variants the SDK has no key type for (Secp256k1, Secp256r1/WebAuthn, FederatedKeyless,
   Keyless signatures) instead of a generic unknown-variant error.
+
+## [1.2.0] - 2025-11-20
+
+### Added
+- Orderless transaction payload support (`TransactionInnerPayloadV1`, `TransactionExecutable`,
+  `TransactionExecutableEntryFunction`, `TransactionExtraConfig`, `TransactionExtraConfigV1`)
+  and supporting `MoveOption` / `TransactionArgument` serialization (#10).
 
 ## [1.1.8] - 2024
 
@@ -136,6 +155,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Account address and authentication key management
 - Basic cryptographic utilities
 
+[Unreleased]: https://github.com/aptos-labs/japtos/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/aptos-labs/japtos/releases/tag/v2.0.0
+[1.2.0]: https://github.com/aptos-labs/japtos/compare/74d1077...bcff014
 [1.1.8]: https://github.com/aptos-labs/japtos/compare/v1.1.6...v1.1.8
 [1.1.6]: https://github.com/aptos-labs/japtos/compare/v1.1.0...v1.1.6
 [1.1.0]: https://github.com/aptos-labs/japtos/compare/v1.0.0...v1.1.0

@@ -5,7 +5,7 @@
 
   <groupId>io.github.aptos-labs</groupId>
   <artifactId>japtos</artifactId>
-  <version>1.2.0</version>
+  <version>2.0.0</version>
 
 
   <developers>
@@ -33,7 +33,7 @@
 
   <name>japtos</name>
   <description>Aptos Java SDK for Android</description>
-  <url>https://github.com/aptos-labs/aptos-java-sdk</url>
+  <url>https://github.com/aptos-labs/japtos</url>
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
