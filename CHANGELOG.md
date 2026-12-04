@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Added a top-level `LICENSE` file, bundled it into the published jar, and updated the
   `pom.xml` license metadata.
 
+### Fixed
+- `SingleKeyAccount.signTransaction` now signs `sha3_256("APTOS::RawTransaction") || BCS(txn)`
+  (previously it signed `sha3_256("APTOS::RawTransaction" || BCS(txn))`, which the chain rejects).
+  New `RawTransaction.signingMessage()` and `CryptoUtils.signingMessage(salt, bytes)` helpers.
+
 ## [1.1.8] - 2024
 
 ### Changed

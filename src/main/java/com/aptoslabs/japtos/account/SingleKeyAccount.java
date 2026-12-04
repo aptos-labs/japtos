@@ -7,7 +7,6 @@ import com.aptoslabs.japtos.core.crypto.Signature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 import com.aptoslabs.japtos.transaction.authenticator.Ed25519Authenticator;
-import com.aptoslabs.japtos.utils.CryptoUtils;
 
 /**
  * Represents a single key account.
@@ -80,32 +79,13 @@ public class SingleKeyAccount extends Account {
         return privateKey.sign(message);
     }
 
+    /**
+     * Signs the transaction's single-sender signing message
+     * {@code sha3_256("APTOS::RawTransaction") || BCS(RawTransaction)}.
+     */
     @Override
     public Signature signTransaction(RawTransaction transaction) throws Exception {
-        // Aptos requires a signing prefix for transactions
-        byte[] prefix = "APTOS::RawTransaction".getBytes();
-        byte[] transactionBytes = transaction.bcsToBytes();
-
-        // Combine prefix and transaction bytes
-        byte[] message = new byte[prefix.length + transactionBytes.length];
-        System.arraycopy(prefix, 0, message, 0, prefix.length);
-        System.arraycopy(transactionBytes, 0, message, prefix.length, transactionBytes.length);
-
-        // Hash with SHA3-256
-        byte[] hash = hashMessage(message);
-
-        // Sign the hash
-        return privateKey.sign(hash);
-    }
-
-    /**
-     * Hash a message using SHA3-256
-     *
-     * @param message the message to hash
-     * @return the SHA3-256 hash of the message
-     */
-    private byte[] hashMessage(byte[] message) {
-        return CryptoUtils.sha3_256(message);
+        return privateKey.sign(transaction.signingMessage());
     }
 
     /**

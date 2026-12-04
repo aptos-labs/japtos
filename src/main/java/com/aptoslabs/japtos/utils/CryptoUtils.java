@@ -204,4 +204,23 @@ public class CryptoUtils {
         MessageDigest digest = getSHA256Digest();
         return digest.digest(data);
     }
+
+    /**
+     * Builds an Aptos signing message: {@code sha3_256(salt) || bcsBytes}.
+     *
+     * <p>This matches aptos-core's {@code signing_message}, where the salt is the
+     * type's {@code CryptoHasher} seed (e.g. {@code "APTOS::RawTransaction"} or
+     * {@code "APTOS::RawTransactionWithData"}).</p>
+     *
+     * @param salt     the domain-separation salt (UTF-8)
+     * @param bcsBytes the BCS encoding of the value being signed
+     * @return the signing message bytes
+     */
+    public static byte[] signingMessage(String salt, byte[] bcsBytes) {
+        byte[] prefixHash = sha3_256(salt.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        byte[] message = new byte[prefixHash.length + bcsBytes.length];
+        System.arraycopy(prefixHash, 0, message, 0, prefixHash.length);
+        System.arraycopy(bcsBytes, 0, message, prefixHash.length, bcsBytes.length);
+        return message;
+    }
 }

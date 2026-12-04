@@ -161,6 +161,24 @@ public class RawTransaction implements Serializable {
     }
 
     /**
+     * Domain-separation salt for single-signer transaction signing messages.
+     */
+    public static final String SIGNING_SALT = "APTOS::RawTransaction";
+
+    /**
+     * Returns the message that a single sender signs for this transaction:
+     * {@code sha3_256("APTOS::RawTransaction") || BCS(RawTransaction)}.
+     *
+     * <p>This matches aptos-core's {@code signing_message(&RawTransaction)}. Fee-payer and
+     * multi-agent transactions sign the {@code RawTransactionWithData} message instead.</p>
+     *
+     * @return the signing message bytes
+     */
+    public byte[] signingMessage() {
+        return com.aptoslabs.japtos.utils.CryptoUtils.signingMessage(SIGNING_SALT, bcsToBytes());
+    }
+
+    /**
      * Returns the account address that initiated this transaction.
      *
      * @return the sender's account address
