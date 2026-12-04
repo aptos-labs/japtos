@@ -22,7 +22,7 @@ import java.util.List;
  */
 public class MultiKeyAuthenticator implements AccountAuthenticator {
     private static final int AUTHENTICATOR_VARIANT_MULTIKEY = 3;
-    private static final int BITMAP_LEN = 4; // 32 bits = 4 bytes
+    private static final int BITMAP_LEN = 4; // maximum: 32 keys = 4 bytes
 
     private final List<PublicKey> publicKeys;
     private final List<Signature> signatures;
@@ -79,9 +79,6 @@ public class MultiKeyAuthenticator implements AccountAuthenticator {
         }
 
         byte[] bitmap = createBitmap(signerIndices);
-        if (bitmap.length != BITMAP_LEN) {
-            throw new IllegalArgumentException("Bitmap must be exactly 4 bytes");
-        }
         // Serialize bitmap as bytes (length-prefixed)
         serializer.serializeBytes(bitmap);
     }
@@ -93,11 +90,20 @@ public class MultiKeyAuthenticator implements AccountAuthenticator {
      * @param signerIndices The indices of the signers
      * @return A 4-byte bitmap
      */
+    /**
+     * Builds the signatures bitmap the way aptos-core's {@code BitVec::with_num_bits(num_keys)} does:
+     * {@code ceil(num_keys / 8)} bytes, MSB-first. (Any length up to {@value #BITMAP_LEN} bytes is
+     * accepted on chain, but only the canonical length matches transactions built by aptos-core.)
+     */
     private byte[] createBitmap(List<Integer> signerIndices) {
-        byte[] bitmap = new byte[BITMAP_LEN];
+        if (publicKeys.size() > BITMAP_LEN * 8) {
+            throw new IllegalArgumentException("MultiKey supports at most " + (BITMAP_LEN * 8) + " public keys");
+        }
+        byte[] bitmap = new byte[(publicKeys.size() + 7) / 8];
         for (int index : signerIndices) {
-            if (index >= 32) {
-                throw new IllegalArgumentException("Signer index cannot be >= 32");
+            if (index < 0 || index >= publicKeys.size()) {
+                throw new IllegalArgumentException("Signer index " + index + " is out of range for "
+                        + publicKeys.size() + " public keys");
             }
             int byteIndex = index / 8;
             int bitIndex = 7 - (index % 8); // MSB-first: bit 0 is the leftmost bit

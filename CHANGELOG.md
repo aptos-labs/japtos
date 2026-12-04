@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   none); use `getMultiKeyPublicKey()` or `getPublicKeys()`.
 
 ### Fixed
+- `MultiKeyAuthenticator` now encodes the signatures bitmap as aptos-core's `BitVec` does,
+  `ceil(num_public_keys / 8)` bytes, instead of a fixed 4 bytes. Both are accepted on chain, but
+  only the canonical form produces the same transaction bytes and hash as aptos-core (and the
+  shared signed-transaction vectors). Signer indices outside the key list are now rejected.
 - `SingleKeyAccount.signTransaction` now signs `sha3_256("APTOS::RawTransaction") || BCS(txn)`
   (previously it signed `sha3_256("APTOS::RawTransaction" || BCS(txn))`, which the chain rejects).
   New `RawTransaction.signingMessage()` and `CryptoUtils.signingMessage(salt, bytes)` helpers.

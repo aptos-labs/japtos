@@ -89,7 +89,7 @@ class MultiKeySlhDsaAccountTest {
         assertInstanceOf(SlhDsaSha2128sSignature.class, sig1.getSignature());
         assertTrue(ed.getPublicKey().verifySignature(message, sig0.getSignature()));
         assertTrue(slh.getPublicKey().verifySignature(message, sig1.getSignature()));
-        assertArrayEquals(new byte[]{(byte) 0xC0, 0, 0, 0}, d.deserializeBytes());
+        assertArrayEquals(new byte[]{(byte) 0xC0}, d.deserializeBytes()); // ceil(2 keys / 8) = 1 byte
         assertEquals(0, d.remaining());
 
         // Address = sha3_256(BCS(vec<AnyPublicKey>) || threshold || 0x03)
