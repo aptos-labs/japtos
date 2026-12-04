@@ -3,7 +3,6 @@ package com.aptoslabs.japtos.core.crypto;
 import com.aptoslabs.japtos.bcs.Deserializer;
 import com.aptoslabs.japtos.bcs.Serializable;
 import com.aptoslabs.japtos.bcs.Serializer;
-import com.aptoslabs.japtos.utils.Bip44Utils;
 import com.aptoslabs.japtos.utils.HexUtils;
 import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
 import org.bouncycastle.crypto.generators.SLHDSAKeyPairGenerator;
@@ -33,7 +32,6 @@ import java.util.Arrays;
  */
 public class SlhDsaSha2128sPrivateKey implements Serializable {
     public static final int LENGTH = 48;
-    public static final String SLIP_0010_SEED = Bip44Utils.SLH_DSA_SHA2_128S_SEED;
     public static final String AIP80_PREFIX = "slh-dsa-sha2-128s-priv-";
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -99,22 +97,6 @@ public class SlhDsaSha2128sPrivateKey implements Serializable {
         byte[] seeds = new byte[LENGTH];
         SECURE_RANDOM.nextBytes(seeds);
         return fromBytes(seeds);
-    }
-
-    /**
-     * Hardened-only HD derivation from a mnemonic using an Aptos BIP44 path
-     * ({@code m/44'/637'/a'/c'/i'}, with every segment hardened).
-     */
-    public static SlhDsaSha2128sPrivateKey fromDerivationPath(String path, String mnemonic) {
-        if (!Bip44Utils.isValidHardenedPath(path)) {
-            throw new IllegalArgumentException("Invalid derivation path " + path);
-        }
-        return fromBytes(Bip44Utils.deriveSlhDsaSha2128sThreeSeeds(path, mnemonic));
-    }
-
-    /** Seed-based derivation entry point mirroring the TypeScript SDK's {@code fromDerivationPathInner}. */
-    public static SlhDsaSha2128sPrivateKey fromDerivationPathInner(String path, byte[] seed) {
-        return fromBytes(Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed(path, seed));
     }
 
     public SlhDsaSha2128sSignature sign(byte[] message) {
