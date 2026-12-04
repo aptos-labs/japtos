@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   TransactionAuthenticator `MultiAgent` (2) / `FeePayer` (3)
   (`TransactionAuthenticatorMultiAgent`, `TransactionAuthenticatorFeePayer`).
   `SignedTransaction.getTransactionAuthenticator()` exposes the serialized authenticator.
+- Shared aptos-core signed-transaction vectors (`slh_dsa_sha2_128s_signed_txn_vectors.json`:
+  SingleKey SLH-DSA sender, SLH-DSA sender with Ed25519 fee payer, 2-of-2 MultiKey) are checked
+  byte-for-byte, including signatures, in `SlhDsaSignedTransactionVectorTest`.
 
 ### Changed
 - **Breaking:** `Ed25519PrivateKey.toString()` now returns `Ed25519PrivateKey{<redacted>}`
