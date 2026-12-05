@@ -166,18 +166,135 @@ jobs:
           chmod 600 "$keyfile"
           trap 'rm -f "$keyfile"' EXIT
 
-          if printf '%s' "$GPG_PRIVATE_KEY" | grep -q "BEGIN PGP PRIVATE KEY BLOCK"; then
-            if [ "$(printf '%s\n' "$GPG_PRIVATE_KEY" | wc -l)" -le 1 ] && printf '%s' "$GPG_PRIVATE_KEY" | grep -q '\\n'; then
-              printf '%b\n' "$GPG_PRIVATE_KEY" | tr -d '\r' > "$keyfile"
-            else
-              printf '%s\n' "$GPG_PRIVATE_KEY" | tr -d '\r' > "$keyfile"
-            fi
-          else
-            if ! printf '%s' "$GPG_PRIVATE_KEY" | tr -d '[:space:]' | base64 -d > "$keyfile"; then
-              echo "::error::GPG_PRIVATE_KEY is neither an ASCII-armored PGP private key block nor valid base64."
-              exit 1
-            fi
-          fi
+          python3 - "$keyfile" <<'PY'
+          import base64
+          import os
+          import re
+          import sys
+
+          keyfile = sys.argv[1]
+          raw = os.environ["GPG_PRIVATE_KEY"]
+          raw_chars = len(raw)
+          raw_lines = raw.count("\n") + (1 if raw and not raw.endswith("\n") else 0)
+
+          BEGIN_PRIV = "-----BEGIN PGP PRIVATE KEY BLOCK-----"
+          END_PRIV = "-----END PGP PRIVATE KEY BLOCK-----"
+          BEGIN_PUB = "-----BEGIN PGP PUBLIC KEY BLOCK-----"
+
+          def strip_outer_quotes(s: str) -> str:
+              s = s.strip()
+              while len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+                  s = s[1:-1].strip()
+              return s
+
+          def is_openpgp_secret_binary(data: bytes) -> bool:
+              if len(data) < 32:
+                  return False
+              b0 = data[0]
+              # RFC 4880 Transferable Secret Key starts with Secret-Key Packet (Tag 5).
+              old_tag5 = (b0 & 0x80) != 0 and (b0 & 0x40) == 0 and ((b0 >> 2) & 0x0F) == 5
+              new_tag5 = (b0 & 0xC0) == 0xC0 and (b0 & 0x3F) == 5
+              return old_tag5 or new_tag5
+
+          def normalize_armored(text: str) -> bytes:
+              s = strip_outer_quotes(text).replace("\r\n", "\n").replace("\r", "\n")
+              # Expand literal \n sequences when the block was stored escaped on 1-2 lines.
+              if "\\n" in s and s.strip().count("\n") <= 1:
+                  s = strip_outer_quotes(s.replace("\\n", "\n")).replace("\r\n", "\n").replace("\r", "\n")
+
+              start = s.find(BEGIN_PRIV)
+              if start != -1:
+                  s = s[start:]
+              end = s.find(END_PRIV)
+              if end != -1:
+                  s = s[: end + len(END_PRIV)]
+
+              lines = [line.strip() for line in s.splitlines()]
+              # Handle newlines collapsed into spaces on a single line.
+              if len(lines) == 1 and BEGIN_PRIV in lines[0] and END_PRIV in lines[0]:
+                  inner = lines[0][len(BEGIN_PRIV) : -len(END_PRIV)].strip()
+                  tokens = inner.split()
+                  headers = []
+                  idx = 0
+                  while idx < len(tokens) and re.match(r"^[A-Za-z][A-Za-z0-9-]*:$", tokens[idx]):
+                      hdr = tokens[idx]
+                      idx += 1
+                      val_parts = []
+                      while idx < len(tokens) and not re.match(r"^[A-Za-z0-9+/=]{16,}$", tokens[idx]) and not re.match(r"^[A-Za-z][A-Za-z0-9-]*:$", tokens[idx]):
+                          val_parts.append(tokens[idx])
+                          idx += 1
+                      headers.append(f"{hdr} {' '.join(val_parts)}".strip())
+                  crc = None
+                  if idx < len(tokens) and re.match(r"^=[A-Za-z0-9+/]{4}$", tokens[-1]):
+                      crc = tokens.pop()
+                  body = "".join(tokens[idx:])
+                  wrapped = [body[i : i + 64] for i in range(0, len(body), 64)]
+                  out = [BEGIN_PRIV, *headers, "", *wrapped]
+                  if crc:
+                      out.append(crc)
+                  out.append(END_PRIV)
+                  return ("\n".join(out) + "\n").encode("utf-8")
+
+              # Ensure an empty line separates BEGIN/armor headers from base64 body.
+              headers = []
+              rest_idx = 1
+              while rest_idx < len(lines):
+                  line = lines[rest_idx]
+                  if line == "":
+                      rest_idx += 1
+                      break
+                  if re.match(r"^[A-Za-z][A-Za-z0-9-]*:\s*", line):
+                      headers.append(line)
+                      rest_idx += 1
+                      continue
+                  break
+              body_lines = [l for l in lines[rest_idx:] if l != ""]
+              out = [BEGIN_PRIV, *headers, "", *body_lines]
+              return ("\n".join(out) + "\n").encode("utf-8")
+
+          def try_decode(value: str):
+              s = strip_outer_quotes(value)
+              if BEGIN_PRIV in s:
+                  return normalize_armored(s), "armored-private"
+              if BEGIN_PUB in s:
+                  return None, "armored-public"
+
+              cur = s
+              for depth in (1, 2):
+                  compact = re.sub(r"\s+", "", cur)
+                  try:
+                      decoded = base64.b64decode(compact, validate=True)
+                  except Exception:
+                      break
+                  prefix = "base64" if depth == 1 else "double-base64"
+                  if is_openpgp_secret_binary(decoded):
+                      return decoded, f"{prefix}->binary-openpgp"
+                  try:
+                      text = decoded.decode("utf-8")
+                  except UnicodeDecodeError:
+                      return None, f"{prefix}->non-openpgp-binary({len(decoded)}B)"
+                  if BEGIN_PRIV in text:
+                      return normalize_armored(text), f"{prefix}->armored-private"
+                  if BEGIN_PUB in text:
+                      return None, f"{prefix}->armored-public"
+                  cur = strip_outer_quotes(text)
+              return None, "unrecognized"
+
+          data, fmt = try_decode(raw)
+          if data is None:
+              print(
+                  f"::error::GPG_PRIVATE_KEY could not be parsed as an OpenPGP private key "
+                  f"(detected_format={fmt}, raw_chars={raw_chars}, raw_lines={raw_lines}). "
+                  f"Re-export cleanly with: gpg --armor --export-secret-keys <40_CHAR_FINGERPRINT>",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          with open(keyfile, "wb") as f:
+              f.write(data)
+          os.chmod(keyfile, 0o600)
+          print(f"Prepared GPG private key (format={fmt}, bytes={len(data)}).")
+          PY
 
           if [ -n "$GPG_PASSPHRASE" ]; then
             printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --import "$keyfile"
