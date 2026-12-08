@@ -78,7 +78,7 @@ badge above as the latest release.
 <dependency>
   <groupId>io.github.aptos-labs</groupId>
   <artifactId>japtos</artifactId>
-  <version>2.0.0</version>
+  <version>2.0.1</version>
 </dependency>
 ```
 
@@ -90,7 +90,7 @@ Kotlin DSL (`build.gradle.kts`):
 
 ```kotlin
 dependencies {
-    implementation("io.github.aptos-labs:japtos:2.0.0")
+    implementation("io.github.aptos-labs:japtos:2.0.1")
 }
 ```
 
@@ -98,7 +98,7 @@ Groovy DSL (`build.gradle`):
 
 ```groovy
 dependencies {
-    implementation 'io.github.aptos-labs:japtos:2.0.0'
+    implementation 'io.github.aptos-labs:japtos:2.0.1'
 }
 ```
 
@@ -138,7 +138,7 @@ android {
 }
 
 dependencies {
-    implementation("io.github.aptos-labs:japtos:2.0.0")
+    implementation("io.github.aptos-labs:japtos:2.0.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.2")
 }
 ```

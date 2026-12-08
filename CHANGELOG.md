@@ -7,13 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-08
+
 ### Added
 - Restored SLIP-0010/BIP-44 hardened mnemonic key derivation for SLH-DSA-SHA2-128s
   (`SlhDsaSha2128sPrivateKey.fromDerivationPath`, `SlhDsaSha2128sPrivateKey.fromDerivationPathInner`,
   `SlhDsaSha2128sPrivateKey.SLIP_0010_SEED`, `SlhDsaSha2128sAccount.createFromDerivationPath`,
   `Account.fromDerivationPath(path, mnemonic, SigningScheme.SLH_DSA_SHA2_128S)`, and the
   corresponding `Bip44Utils` / `Bip39Utils.isValidMnemonic` helpers), including BIP-39 English
-  wordlist and checksum validation, matching `aptos-ts-sdk` PR #1003.
+  wordlist and checksum validation, matching `aptos-ts-sdk` PR #1003 (#34).
 
 ## [2.0.0] - 2026-12-04
 
@@ -163,7 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Account address and authentication key management
 - Basic cryptographic utilities
 
-[Unreleased]: https://github.com/aptos-labs/japtos/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/aptos-labs/japtos/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/aptos-labs/japtos/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/aptos-labs/japtos/releases/tag/v2.0.0
 [1.2.0]: https://github.com/aptos-labs/japtos/compare/74d1077...bcff014
 [1.1.8]: https://github.com/aptos-labs/japtos/compare/v1.1.6...v1.1.8
