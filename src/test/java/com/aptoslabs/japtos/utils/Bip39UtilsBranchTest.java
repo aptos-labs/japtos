@@ -42,4 +42,51 @@ class Bip39UtilsBranchTest {
         assertNotEquals(Bip39Utils.entropyToMnemonic("seed-one"),
                 Bip39Utils.entropyToMnemonic("seed-two"));
     }
+
+    @Test
+    @DisplayName("isValidMnemonic validates BIP-39 English wordlist, lengths, checksum, and normalization")
+    void isValidMnemonicValidation() {
+        // Valid 12, 15, 18, 21, and 24-word BIP-39 English mnemonics
+        assertTrue(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"));
+        assertTrue(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon address"));
+        assertTrue(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon agent"));
+        assertTrue(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon admit"));
+        assertTrue(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"));
+        assertTrue(Bip39Utils.isValidMnemonic(
+                "shoot island position soft burden budget tooth cruel issue economy destroy above"));
+        assertTrue(Bip39Utils.isValidMnemonic(Bip39Utils.entropyToMnemonic("9b4c9e83-a06e-4704-bc5f-b6a55d0dbb89")));
+
+        // Whitespace and casing normalization
+        assertTrue(Bip39Utils.isValidMnemonic(
+                "  SHOOT   ISLAND\tposition\nsoft burden budget tooth cruel issue economy destroy ABOVE  "));
+
+        // Invalid: null, empty, whitespace-only
+        assertFalse(Bip39Utils.isValidMnemonic(null));
+        assertFalse(Bip39Utils.isValidMnemonic(""));
+        assertFalse(Bip39Utils.isValidMnemonic("   \t\n  "));
+
+        // Invalid: wrong word counts (< 12, not multiple of 3, > 24)
+        assertFalse(Bip39Utils.isValidMnemonic(
+                "shoot island position soft burden budget tooth cruel issue economy destroy"));
+        assertFalse(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about abandon"));
+        assertFalse(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon"));
+
+        // Invalid: unknown word not in English wordlist
+        assertFalse(Bip39Utils.isValidMnemonic(
+                "shoot island position soft burden budget tooth cruel issue economy destroy notaword"));
+
+        // Invalid: 12 valid English words with bad checksum
+        assertFalse(Bip39Utils.isValidMnemonic(
+                "shoot island position soft burden budget tooth cruel issue economy destroy abandon"));
+        // Invalid: 24 valid English words with bad checksum
+        assertFalse(Bip39Utils.isValidMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"));
+    }
 }
