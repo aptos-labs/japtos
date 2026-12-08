@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`SlhDsaSha2128sPrivateKey.fromDerivationPath`, `SlhDsaSha2128sPrivateKey.fromDerivationPathInner`,
   `SlhDsaSha2128sPrivateKey.SLIP_0010_SEED`, `SlhDsaSha2128sAccount.createFromDerivationPath`,
   `Account.fromDerivationPath(path, mnemonic, SigningScheme.SLH_DSA_SHA2_128S)`, and the
-  corresponding `Bip44Utils` helpers), matching `aptos-ts-sdk` PR #1003.
+  corresponding `Bip44Utils` / `Bip39Utils.isValidMnemonic` helpers), including BIP-39 English
+  wordlist and checksum validation, matching `aptos-ts-sdk` PR #1003.
 
 ## [2.0.0] - 2026-12-04
 

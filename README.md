@@ -318,8 +318,8 @@ Notes on SLH-DSA-SHA2-128s:
 - Signing is slow (roughly 0.2–1 s per signature on a typical JVM) and signatures are
   7,856 bytes, so avoid signing on latency-sensitive threads (e.g. an Android UI thread).
 - Supported via SingleKey accounts and as signers of a `MultiKeyAccount`.
-- Supports hardened BIP44 / SLIP-0010 mnemonic key derivation
-  (`SlhDsaSha2128sAccount.createFromDerivationPath` or
+- Supports hardened BIP44 / SLIP-0010 mnemonic key derivation with BIP-39 English wordlist
+  and checksum validation (`SlhDsaSha2128sAccount.createFromDerivationPath` or
   `Account.fromDerivationPath(path, mnemonic, Account.SigningScheme.SLH_DSA_SHA2_128S)`
   with 5-segment hardened paths `m/44'/637'/a'/c'/i'`).
 - `signTransaction` uses the single-sender signing message; for fee-payer or multi-agent

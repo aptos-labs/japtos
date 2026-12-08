@@ -10,6 +10,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -40,6 +41,8 @@ public class Bip44Utils {
 
     /**
      * The SLH-DSA-SHA2-128s seed phrase for SLIP-0010 HD derivation (matches TypeScript SDK).
+     *
+     * <p>Note: This is not standardized but is described in AIP-137.</p>
      */
     public static final String SLH_DSA_SHA2_128S_SEED = "SLH-DSA-SHA2-128s seed";
 
@@ -108,20 +111,23 @@ public class Bip44Utils {
 
     /**
      * Derives the 48-byte SLH-DSA-SHA2-128s three-seeds value
-     * (SK seed || PRF seed || PK seed) from a mnemonic, following the TypeScript SDK:
+     * (SK seed || PRF seed || PK seed) from a BIP-39 English mnemonic, following the TypeScript SDK:
      * SLIP-0010 with curve seed {@value #SLH_DSA_SHA2_128S_SEED}, hardened derivation only,
      * then {@code derivedKey(32) || chainCode[0..16]}.
      *
+     * <p>Validates the normalized mnemonic against the BIP-39 English wordlist and checksum.</p>
+     *
      * @param path     an Aptos BIP44 hardened derivation path ({@code m/44'/637'/a'/c'/i'})
-     * @param mnemonic the BIP39 mnemonic seed phrase
+     * @param mnemonic the BIP39 English mnemonic seed phrase
      * @return the 48-byte three-seeds key material
+     * @throws IllegalArgumentException if the path is invalid or the mnemonic is not a valid BIP-39 English phrase
      */
     public static byte[] deriveSlhDsaSha2128sThreeSeeds(String path, String mnemonic) {
         if (!isValidHardenedPath(path)) {
             throw new IllegalArgumentException("Invalid derivation path: " + path);
         }
-        if (mnemonic == null || mnemonic.trim().isEmpty()) {
-            throw new IllegalArgumentException("Mnemonic cannot be null or empty");
+        if (!Bip39Utils.isValidMnemonic(mnemonic)) {
+            throw new IllegalArgumentException("Invalid BIP-39 mnemonic phrase");
         }
         byte[] seed = mnemonicToSeed(mnemonic);
         try {
@@ -156,6 +162,7 @@ public class Bip44Utils {
             }
             byte[] threeSeeds = new byte[48];
             System.arraycopy(current.key, 0, threeSeeds, 0, 32);
+            // See [AIP-137](https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-137-post-quantum-aptos-accounts-via-slh-dsa-sha2-128s.md#support-for-slip-0010-hd-wallets) for why it is okay to rely partially on the chain code here.
             System.arraycopy(current.chainCode, 0, threeSeeds, 32, 16);
             return threeSeeds;
         } finally {
@@ -178,7 +185,7 @@ public class Bip44Utils {
         // Normalize the mnemonic
         String normalizedMnemonic = mnemonic.trim()
                 .replaceAll("\\s+", " ")
-                .toLowerCase();
+                .toLowerCase(Locale.ROOT);
 
         try {
             // Use PBKDF2 with HMAC-SHA512 (standard BIP39 approach)

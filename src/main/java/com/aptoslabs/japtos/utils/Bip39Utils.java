@@ -1,6 +1,8 @@
 package com.aptoslabs.japtos.utils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * Utility class for BIP39 mnemonic generation from entropy.
@@ -257,6 +259,66 @@ public class Bip39Utils {
             mnemonicBuilder.append(WORDLIST[index]);
         }
         return mnemonicBuilder.toString();
+    }
+
+    /**
+     * Validates a BIP-39 English mnemonic phrase against the 2048-word English wordlist
+     * and its embedded SHA-256 checksum.
+     *
+     * <p>Leading/trailing whitespace is trimmed, runs of whitespace are collapsed, and
+     * words are lowercased before validation. Accepts standard 12-, 15-, 18-, 21-, and
+     * 24-word phrases.</p>
+     *
+     * @param mnemonic the mnemonic phrase to validate
+     * @return {@code true} if {@code mnemonic} is a valid BIP-39 English mnemonic phrase
+     */
+    public static boolean isValidMnemonic(String mnemonic) {
+        if (mnemonic == null) {
+            return false;
+        }
+        String normalized = mnemonic.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
+            return false;
+        }
+        String[] words = normalized.split(" ");
+        if (words.length < 12 || words.length > 24 || (words.length % 3) != 0) {
+            return false;
+        }
+
+        int totalBits = words.length * 11;
+        int checksumBits = totalBits / 33;
+        int entropyBits = totalBits - checksumBits;
+        byte[] entropy = new byte[entropyBits / 8];
+        int providedChecksum = 0;
+        byte[] hash = null;
+        try {
+            int bitPos = 0;
+            for (String word : words) {
+                int index = Arrays.binarySearch(WORDLIST, word);
+                if (index < 0) {
+                    return false;
+                }
+                for (int b = 10; b >= 0; b--) {
+                    int bit = (index >>> b) & 1;
+                    if (bitPos < entropyBits) {
+                        if (bit == 1) {
+                            entropy[bitPos / 8] |= (byte) (1 << (7 - (bitPos % 8)));
+                        }
+                    } else {
+                        providedChecksum = (providedChecksum << 1) | bit;
+                    }
+                    bitPos++;
+                }
+            }
+            hash = CryptoUtils.sha256(entropy);
+            int expectedChecksum = (hash[0] & 0xFF) >>> (8 - checksumBits);
+            return providedChecksum == expectedChecksum;
+        } finally {
+            Arrays.fill(entropy, (byte) 0);
+            if (hash != null) {
+                Arrays.fill(hash, (byte) 0);
+            }
+        }
     }
 
     private static String deriveChecksumBits(byte[] entropy) {

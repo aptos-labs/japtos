@@ -40,6 +40,11 @@ import java.util.Arrays;
  */
 public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
     public static final int LENGTH = 48;
+    /**
+     * The SLH-DSA-SHA2-128s key seed to use for BIP-32/SLIP-0010 compatibility.
+     *
+     * <p>Note: This is not standardized but is described in AIP-137.</p>
+     */
     public static final String SLIP_0010_SEED = Bip44Utils.SLH_DSA_SHA2_128S_SEED;
     public static final String AIP80_PREFIX = "slh-dsa-sha2-128s-priv-";
 
@@ -115,8 +120,16 @@ public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
     }
 
     /**
-     * Hardened-only HD derivation from a mnemonic using an Aptos BIP44 path
+     * Hardened-only HD derivation from a BIP-39 English mnemonic using an Aptos BIP44 path
      * ({@code m/44'/637'/a'/c'/i'}, with every segment hardened).
+     *
+     * <p>Unlike legacy Ed25519 derivation, this validates the normalized mnemonic against
+     * the BIP-39 English wordlist and checksum.</p>
+     *
+     * @param path     the hardened BIP44 derivation path
+     * @param mnemonic the BIP-39 English mnemonic seed phrase
+     * @return the derived SLH-DSA-SHA2-128s private key
+     * @throws IllegalArgumentException if the path is invalid or the mnemonic is not a valid BIP-39 English phrase
      */
     public static SlhDsaSha2128sPrivateKey fromDerivationPath(String path, String mnemonic) {
         if (!Bip44Utils.isValidHardenedPath(path)) {

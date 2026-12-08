@@ -350,10 +350,6 @@ class SlhDsaSha2128sTest {
         assertThrows(IllegalArgumentException.class,
                 () -> SlhDsaSha2128sPrivateKey.fromDerivationPath(null, TEST_MNEMONIC));
         assertThrows(IllegalArgumentException.class,
-                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", null));
-        assertThrows(IllegalArgumentException.class,
-                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", "   "));
-        assertThrows(IllegalArgumentException.class,
                 () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("invalid", seed));
         assertThrows(IllegalArgumentException.class,
                 () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m/2147483648'", seed));
@@ -361,6 +357,60 @@ class SlhDsaSha2128sTest {
                 () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m", null));
         assertThrows(IllegalArgumentException.class,
                 () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m", new byte[0]));
+    }
+
+    @Test
+    @DisplayName("SLH-DSA derivation normalizes valid BIP-39 mnemonics and rejects invalid ones without leaking phrases")
+    void slhDsaBip39MnemonicValidation() {
+        String path = "m/44'/637'/0'/0'/0'";
+        String validMnemonic = "shoot island position soft burden budget tooth cruel issue economy destroy above";
+        String messyMnemonic = "  SHOOT   ISLAND\tposition\nsoft burden budget tooth cruel issue economy destroy ABOVE  ";
+
+        SlhDsaSha2128sPrivateKey canonical = SlhDsaSha2128sPrivateKey.fromDerivationPath(path, validMnemonic);
+        SlhDsaSha2128sPrivateKey normalized = SlhDsaSha2128sPrivateKey.fromDerivationPath(path, messyMnemonic);
+        assertEquals(canonical, normalized);
+
+        String invalidChecksumMnemonic =
+                "shoot island position soft burden budget tooth cruel issue economy destroy abandon";
+        List<String> invalidMnemonics = Arrays.asList(
+                null,
+                "",
+                "   ",
+                // 12 valid English BIP-39 words, invalid checksum (last word changed from "above" to "abandon")
+                invalidChecksumMnemonic,
+                // Unknown word not in the BIP-39 English wordlist
+                "shoot island position soft burden budget tooth cruel issue economy destroy notaword",
+                // Wrong word count (11 words)
+                "shoot island position soft burden budget tooth cruel issue economy destroy",
+                // Wrong word count (13 words)
+                "shoot island position soft burden budget tooth cruel issue economy destroy above abandon",
+                // Wrong word count (25 words)
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art abandon"
+        );
+
+        for (String badMnemonic : invalidMnemonics) {
+            IllegalArgumentException privEx = assertThrows(IllegalArgumentException.class,
+                    () -> SlhDsaSha2128sPrivateKey.fromDerivationPath(path, badMnemonic));
+            assertEquals("Invalid BIP-39 mnemonic phrase", privEx.getMessage());
+
+            IllegalArgumentException utilsEx = assertThrows(IllegalArgumentException.class,
+                    () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeeds(path, badMnemonic));
+            assertEquals("Invalid BIP-39 mnemonic phrase", utilsEx.getMessage());
+
+            IllegalArgumentException acctEx = assertThrows(IllegalArgumentException.class,
+                    () -> SlhDsaSha2128sAccount.createFromDerivationPath(path, badMnemonic));
+            assertEquals("Invalid BIP-39 mnemonic phrase", acctEx.getMessage());
+
+            IllegalArgumentException factoryEx = assertThrows(IllegalArgumentException.class,
+                    () -> Account.fromDerivationPath(path, badMnemonic, Account.SigningScheme.SLH_DSA_SHA2_128S));
+            assertEquals("Invalid BIP-39 mnemonic phrase", factoryEx.getMessage());
+
+            for (IllegalArgumentException ex : List.of(privEx, utilsEx, acctEx, factoryEx)) {
+                assertFalse(ex.getMessage().contains("shoot"));
+                assertFalse(ex.getMessage().contains("notaword"));
+                assertFalse(ex.getMessage().contains("abandon"));
+            }
+        }
     }
 
     @Test

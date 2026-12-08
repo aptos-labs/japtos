@@ -203,11 +203,15 @@ public abstract class Account {
     /**
      * Creates an account from a derivation path and mnemonic for the specified signing scheme.
      *
+     * <p>For {@link SigningScheme#SLH_DSA_SHA2_128S}, the normalized mnemonic is validated
+     * against the BIP-39 English wordlist and checksum.</p>
+     *
      * @param path     the hardened derivation path (e.g., {@code m/44'/637'/0'/0'/0'})
      * @param mnemonic the BIP39 mnemonic seed phrase
      * @param scheme   the signing scheme ({@link SigningScheme#ED25519} or {@link SigningScheme#SLH_DSA_SHA2_128S})
      * @return a new Account derived from the path and mnemonic
-     * @throws IllegalArgumentException if the scheme is null/unsupported or the path is invalid
+     * @throws IllegalArgumentException if the scheme is null/unsupported, the path is invalid,
+     *                                  or (for SLH-DSA-SHA2-128s) the mnemonic fails BIP-39 validation
      */
     public static Account fromDerivationPath(String path, String mnemonic, SigningScheme scheme) {
         if (scheme == null) {

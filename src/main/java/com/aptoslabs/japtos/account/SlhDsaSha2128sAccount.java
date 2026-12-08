@@ -68,7 +68,9 @@ public class SlhDsaSha2128sAccount extends Account {
 
     /**
      * Derives an SLH-DSA-SHA2-128s account from an Aptos BIP44 hardened derivation path
-     * ({@code m/44'/637'/a'/c'/i'}) and mnemonic.
+     * ({@code m/44'/637'/a'/c'/i'}) and a BIP-39 English mnemonic.
+     *
+     * <p>Validates the normalized mnemonic against the BIP-39 English wordlist and checksum.</p>
      */
     public static SlhDsaSha2128sAccount createFromDerivationPath(String path, String mnemonic) {
         return fromPrivateKey(SlhDsaSha2128sPrivateKey.fromDerivationPath(path, mnemonic));
