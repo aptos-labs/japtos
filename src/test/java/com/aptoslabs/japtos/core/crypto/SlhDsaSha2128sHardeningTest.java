@@ -172,6 +172,17 @@ class SlhDsaSha2128sHardeningTest {
         // Destroying one instance does not affect another built from the same seeds.
         assertTrue(key.publicKey().verifySignature(MESSAGE, signature));
         assertEquals(SEED_48, SlhDsaSha2128sPrivateKey.fromHex(SEED_48).toHexString());
+
+        // Derived keys also support destroy() without affecting subsequent derivations.
+        String mnemonic = "shoot island position soft burden budget tooth cruel issue economy destroy above";
+        String path = "m/44'/637'/0'/0'/0'";
+        SlhDsaSha2128sPrivateKey derived = SlhDsaSha2128sPrivateKey.fromDerivationPath(path, mnemonic);
+        SlhDsaSha2128sPublicKey derivedPk = derived.publicKey();
+        derived.destroy();
+        assertTrue(derived.isDestroyed());
+        assertThrows(IllegalStateException.class, derived::toBytes);
+        assertEquals(derivedPk, derived.publicKey());
+        assertEquals(derivedPk, SlhDsaSha2128sPrivateKey.fromDerivationPath(path, mnemonic).publicKey());
     }
 
     @Test

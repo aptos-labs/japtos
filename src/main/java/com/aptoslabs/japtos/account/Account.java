@@ -203,15 +203,11 @@ public abstract class Account {
     /**
      * Creates an account from a derivation path and mnemonic for the specified signing scheme.
      *
-     * <p>Key derivation from a derivation path is not supported for
-     * {@link SigningScheme#SLH_DSA_SHA2_128S} until the specification is finalized.</p>
-     *
      * @param path     the hardened derivation path (e.g., {@code m/44'/637'/0'/0'/0'})
      * @param mnemonic the BIP39 mnemonic seed phrase
-     * @param scheme   the signing scheme (currently {@link SigningScheme#ED25519})
+     * @param scheme   the signing scheme ({@link SigningScheme#ED25519} or {@link SigningScheme#SLH_DSA_SHA2_128S})
      * @return a new Account derived from the path and mnemonic
-     * @throws UnsupportedOperationException if {@code scheme} is {@link SigningScheme#SLH_DSA_SHA2_128S}
-     * @throws IllegalArgumentException      if the scheme is null/unsupported or the path is invalid
+     * @throws IllegalArgumentException if the scheme is null/unsupported or the path is invalid
      */
     public static Account fromDerivationPath(String path, String mnemonic, SigningScheme scheme) {
         if (scheme == null) {
@@ -219,8 +215,7 @@ public abstract class Account {
         }
         return switch (scheme) {
             case ED25519 -> Ed25519Account.fromDerivationPath(path, mnemonic);
-            case SLH_DSA_SHA2_128S -> throw new UnsupportedOperationException(
-                    "Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.");
+            case SLH_DSA_SHA2_128S -> SlhDsaSha2128sAccount.createFromDerivationPath(path, mnemonic);
             default -> throw new IllegalArgumentException("Unsupported single-key signing scheme: " + scheme);
         };
     }

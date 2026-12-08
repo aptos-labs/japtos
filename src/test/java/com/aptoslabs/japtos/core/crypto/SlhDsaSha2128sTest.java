@@ -16,6 +16,7 @@ import com.aptoslabs.japtos.types.EntryFunctionPayload;
 import com.aptoslabs.japtos.types.Identifier;
 import com.aptoslabs.japtos.types.ModuleId;
 import com.aptoslabs.japtos.types.TransactionArgument;
+import com.aptoslabs.japtos.utils.Bip44Utils;
 import com.aptoslabs.japtos.utils.CryptoUtils;
 import com.aptoslabs.japtos.utils.HexUtils;
 import com.google.gson.JsonObject;
@@ -34,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for SLH-DSA-SHA2-128s post-quantum signatures (AIP-137), porting the
- * TypeScript SDK's slhDsaSha2128s test vectors (aptos-ts-sdk PR #802 / PR #1000).
+ * TypeScript SDK's slhDsaSha2128s and HD-key test vectors (aptos-ts-sdk PR #802 / PR #1003).
  *
  * <p>On-chain AIP-137 wire constants: pubkey 32 bytes, private key material 48 bytes
  * (three seeds), signature 7,856 bytes, AnyPublicKey variant 5, AnySignature variant 4,
@@ -279,6 +280,89 @@ class SlhDsaSha2128sTest {
         assertEquals(pub.accountAddress(), new AnyPublicKey(pub).accountAddress());
     }
 
+    /** HD vectors ported verbatim from aptos-ts-sdk tests/unit/hdKey.test.ts (PR #802 / PR #1003). */
+    @Test
+    @DisplayName("HD derivation matches all six TypeScript SDK SLIP-0010 vectors and validates paths")
+    void hdDerivationVectorsFromTsSdk() {
+        assertEquals("SLH-DSA-SHA2-128s seed", SlhDsaSha2128sPrivateKey.SLIP_0010_SEED);
+        assertEquals(Bip44Utils.SLH_DSA_SHA2_128S_SEED, SlhDsaSha2128sPrivateKey.SLIP_0010_SEED);
+
+        byte[] seed = HexUtils.hexToBytes("000102030405060708090a0b0c0d0e0f");
+        String[][] vectors = {
+                {"m", "53c14b2681fcca8600d3ac7ce3459d6ceece7abc0a3b4c0376fc845c1b6503d66c5107d9484171c02f9eb0409849fceb"},
+                {"m/0'", "473049c70d5414379363b94f52de6b194c9f1651cb6a11b80cfee19f6ca67975201cdbec137ff57e2e9cd434fca0680d"},
+                {"m/0'/1'", "b609bf21df9baae65045e2bb8c200e97fbf86201f58e4187197a60bfc827158e6ba452ffe50f57849c022b24d01ac123"},
+                {"m/0'/1'/2'", "60b55f07c62916f7f27a96be371a9e87adedb9acabd84d25c41e8aa5c8c326e2e64024132f8833181bc2ab008541ef2b"},
+                {"m/0'/1'/2'/2'", "fb7242320fc3bc620587cfdfa54c2abed7d034f6c616ade3a9ad1780a099b268ed7a5bea0297711e997ff199b24bb82b"},
+                {"m/0'/1'/2'/2'/1000000000'", "c72d4e3fb352a785aa375be20e0767ae20edbce1e18de90e0ea6e9d1677d17e84a410bb833bf091655dfabde17cc2011"},
+        };
+        for (String[] v : vectors) {
+            assertEquals(v[1], SlhDsaSha2128sPrivateKey.fromDerivationPathInner(v[0], seed).toHexString(),
+                    "path " + v[0]);
+        }
+
+        // Generic hardened paths: accept m, hardened indices up to 2^31 - 1, reject overflow/unhardened.
+        assertTrue(Bip44Utils.isValidGenericHardenedPath("m"));
+        assertTrue(Bip44Utils.isValidGenericHardenedPath("m/44'/637'/0'/0'/0'"));
+        assertTrue(Bip44Utils.isValidGenericHardenedPath("m/2147483647'"));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath(null));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath(""));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/44/637/0/0/0"));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/0h"));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/-1'"));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/2147483648'"));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/999999999999'"));
+
+        // Unified derivation-path rule: public mnemonic APIs require m/44'/637'/a'/c'/i' with every segment hardened and < 2^31.
+        assertTrue(Bip44Utils.isValidHardenedPath("m/44'/637'/0'/0'/0'"));
+        assertTrue(Bip44Utils.isValidHardenedPath("m/44'/637'/2147483647'/0'/0'"));
+        assertEquals(
+                SlhDsaSha2128sPrivateKey.LENGTH,
+                SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/2147483647'/0'/0'", TEST_MNEMONIC)
+                        .toBytes().length);
+
+        assertFalse(Bip44Utils.isValidHardenedPath(null));
+        for (String badPath : List.of(
+                "",
+                "m",
+                "m/0'",
+                "m/44'/637'/0'/0'",
+                "m/44'/637'/0'/0'/0",
+                "m/44'/637'/0'/0/0'",
+                "m/44'/636'/0'/0'/0'",
+                "m/44'/638'/0'/0'/0'",
+                "m/44/637/0/0/0",
+                "m/44'/637'/0'/0'/0'/0'",
+                "m/44'/637'/-1'/0'/0'",
+                "m/44'/637'/+1'/0'/0'",
+                "m/44'/637'/0h/0'/0'",
+                "m/44'/637'/2147483648'/0'/0'",
+                "m/44'/637'/999999999999'/0'/0'")) {
+            assertFalse(Bip44Utils.isValidHardenedPath(badPath),
+                    "isValidHardenedPath should reject " + badPath);
+            assertThrows(IllegalArgumentException.class,
+                    () -> SlhDsaSha2128sPrivateKey.fromDerivationPath(badPath, TEST_MNEMONIC),
+                    "fromDerivationPath should reject " + badPath);
+            assertThrows(IllegalArgumentException.class,
+                    () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeeds(badPath, TEST_MNEMONIC),
+                    "deriveSlhDsaSha2128sThreeSeeds should reject " + badPath);
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath(null, TEST_MNEMONIC));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", "   "));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("invalid", seed));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m/2147483648'", seed));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveSlhDsaSha2128sThreeSeedsFromSeed("m", new byte[0]));
+    }
+
     @Test
     @DisplayName("SingleKeyAuthenticator, SlhDsaSha2128sAccount, and SignedTransaction wire format")
     void accountSingleKeyAuthenticatorAndSignedTransaction() throws Exception {
@@ -397,12 +481,15 @@ class SlhDsaSha2128sTest {
         assertEquals(custom, Account.fromPrivateKey(fixedKey(), custom).getAccountAddress());
 
         String path = "m/44'/637'/0'/0'/0'";
-        UnsupportedOperationException slhDerivationError = assertThrows(
-                UnsupportedOperationException.class,
-                () -> Account.fromDerivationPath(path, TEST_MNEMONIC, Account.SigningScheme.SLH_DSA_SHA2_128S));
+        Account derivedSlh = Account.fromDerivationPath(path, TEST_MNEMONIC, Account.SigningScheme.SLH_DSA_SHA2_128S);
+        assertInstanceOf(SlhDsaSha2128sAccount.class, derivedSlh);
         assertEquals(
-                "Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.",
-                slhDerivationError.getMessage());
+                SlhDsaSha2128sAccount.createFromDerivationPath(path, TEST_MNEMONIC).getAccountAddress(),
+                derivedSlh.getAccountAddress());
+        assertNotEquals(
+                derivedSlh.getAccountAddress(),
+                SlhDsaSha2128sAccount.createFromDerivationPath("m/44'/637'/0'/0'/1'", TEST_MNEMONIC)
+                        .getAccountAddress());
 
         Account derivedEd = Account.fromDerivationPath(path, TEST_MNEMONIC, Account.SigningScheme.ED25519);
         assertInstanceOf(Ed25519Account.class, derivedEd);
@@ -478,15 +565,22 @@ class SlhDsaSha2128sTest {
         assertEquals(seedVec.get("auth_key_hex").getAsString(), seedPub.authKey().toHexString());
         assertEquals(seedVec.get("address").getAsString(), seedPub.accountAddress().toString());
 
-        // 2. Mnemonic key derivation is deferred until finalized
-        assertFalse(root.has("mnemonic_vector"));
-        UnsupportedOperationException derivationEx = assertThrows(
-                UnsupportedOperationException.class,
-                () -> Account.fromDerivationPath(
-                        "m/44'/637'/0'/0'/0'", TEST_MNEMONIC, Account.SigningScheme.SLH_DSA_SHA2_128S));
-        assertEquals(
-                "Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.",
-                derivationEx.getMessage());
+        // 2. Mnemonic vector: mnemonic + m/44'/637'/0'/0'/0' -> derived seed -> pubkey -> BCS(AnyPublicKey) -> address
+        JsonObject mnemonicVec = root.getAsJsonObject("mnemonic_vector");
+        String mnemonic = mnemonicVec.get("mnemonic").getAsString();
+        String path = mnemonicVec.get("path").getAsString();
+        SlhDsaSha2128sAccount directDerived = SlhDsaSha2128sAccount.createFromDerivationPath(path, mnemonic);
+        Account schemeDerived = Account.fromDerivationPath(path, mnemonic, Account.SigningScheme.SLH_DSA_SHA2_128S);
+        assertInstanceOf(SlhDsaSha2128sAccount.class, schemeDerived);
+        for (SlhDsaSha2128sAccount derivedAccount : List.of(directDerived, (SlhDsaSha2128sAccount) schemeDerived)) {
+            assertEquals(mnemonicVec.get("seed_hex").getAsString(), derivedAccount.getPrivateKey().toHexString());
+            assertEquals(mnemonicVec.get("public_key_hex").getAsString(), derivedAccount.getPublicKey().toHexString());
+            assertEquals(mnemonicVec.get("bcs_any_public_key_hex").getAsString(),
+                    new AnyPublicKey(derivedAccount.getPublicKey()).bcsToHex());
+            assertEquals(mnemonicVec.get("auth_key_hex").getAsString(),
+                    derivedAccount.getPublicKey().authKey().toHexString());
+            assertEquals(mnemonicVec.get("address").getAsString(), derivedAccount.getAccountAddress().toString());
+        }
 
         // 3. Deterministic signature vector over fixed message
         JsonObject sigVec = root.getAsJsonObject("signature_vector");

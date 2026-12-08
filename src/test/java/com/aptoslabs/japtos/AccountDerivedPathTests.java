@@ -169,6 +169,8 @@ class AccountDerivedPathTests {
                 "m/44/637'/0'/0'/0'",    // Missing hardened marker on purpose
                 "m/44'/637'/-1'/0'/0'",  // Negative segment
                 "m/44'/637'/+1'/0'/0'",  // Signed segment
+                "m/44'/637'/0h/0'/0'",   // Non-apostrophe hardened marker
+                "m/44'/637'/2147483648'/0'/0'", // Index >= 2^31
                 "m/44'/637'",           // Too short
                 "invalid/path",         // Completely invalid
                 "",                     // Empty path

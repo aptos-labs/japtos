@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Restored SLIP-0010/BIP-44 hardened mnemonic key derivation for SLH-DSA-SHA2-128s
+  (`SlhDsaSha2128sPrivateKey.fromDerivationPath`, `SlhDsaSha2128sPrivateKey.fromDerivationPathInner`,
+  `SlhDsaSha2128sPrivateKey.SLIP_0010_SEED`, `SlhDsaSha2128sAccount.createFromDerivationPath`,
+  `Account.fromDerivationPath(path, mnemonic, SigningScheme.SLH_DSA_SHA2_128S)`, and the
+  corresponding `Bip44Utils` helpers), matching `aptos-ts-sdk` PR #1003.
+
 ## [2.0.0] - 2026-12-04
 
 ### Added
