@@ -42,7 +42,7 @@ import java.io.IOException;
  *     AccountAddress.fromHex("0x1234..."),  // sender
  *     42,                                   // sequence number
  *     payload,                              // transaction payload
- *     100_000,                              // max gas amount
+ *     2_000_000,                            // max gas amount
  *     100,                                  // gas unit price
  *     System.currentTimeMillis() / 1000 + 600,  // expires in 10 minutes
  *     1                                     // mainnet chain ID
@@ -62,7 +62,10 @@ import java.io.IOException;
  */
 public class RawTransaction implements Serializable {
 
-    public static final long DEFAULT_MAX_GAS = 1000000L;
+    /**
+     * Default maximum gas amount (2,000,000 gas units), standardized across the Aptos SDKs.
+     */
+    public static final long DEFAULT_MAX_GAS = 2_000_000L;
     public static final long DEFAULT_GAS_PRICE = 100L;
 
     private final AccountAddress sender;
@@ -105,7 +108,8 @@ public class RawTransaction implements Serializable {
 
 
     /**
-     * Creates a new RawTransaction with the specified parameters.
+     * Creates a new RawTransaction using the default gas parameters
+     * ({@link #DEFAULT_MAX_GAS} and {@link #DEFAULT_GAS_PRICE}).
      *
      * @param sender                  the account address initiating the transaction
      * @param sequenceNumber          the sequence number for replay protection and ordering

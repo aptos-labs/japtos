@@ -51,6 +51,7 @@ class RawTransactionUnitTest {
     @Test
     @DisplayName("Convenience constructor applies the default gas parameters")
     void defaultGasConstructor() {
+        assertEquals(2_000_000L, RawTransaction.DEFAULT_MAX_GAS);
         RawTransaction raw = new RawTransaction(AccountAddress.zero(), 0L, payload(), 1700000000L, 4L);
         assertEquals(RawTransaction.DEFAULT_MAX_GAS, raw.getMaxGasAmount());
         assertEquals(RawTransaction.DEFAULT_GAS_PRICE, raw.getGasUnitPrice());

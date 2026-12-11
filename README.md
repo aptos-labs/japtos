@@ -455,7 +455,7 @@ RawTransaction rawTx = new RawTransaction(
         account.getAccountAddress(),
         sequenceNumber,
         payload,
-        1_000_000L,                                   // maxGasAmount
+        2_000_000L,                                   // maxGasAmount
         100L,                                         // gasUnitPrice
         System.currentTimeMillis() / 1000 + 3600,     // expiration (epoch seconds)
         chainId);
