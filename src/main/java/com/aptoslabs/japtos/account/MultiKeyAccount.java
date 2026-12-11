@@ -10,6 +10,8 @@ import com.aptoslabs.japtos.core.crypto.MultiKeyPublicKey;
 import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
+import com.aptoslabs.japtos.transaction.RawTransactionWithData;
+import com.aptoslabs.japtos.transaction.SignedTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 import com.aptoslabs.japtos.transaction.authenticator.MultiKeyAuthenticator;
 import com.aptoslabs.japtos.utils.CryptoUtils;
@@ -18,7 +20,7 @@ import com.aptoslabs.japtos.utils.Logger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -28,22 +30,40 @@ import java.util.List;
  * signers may be Ed25519 or SLH-DSA-SHA2-128s single-key accounts.
  */
 public class MultiKeyAccount extends Account {
-    /** Signers, sorted by ascending index into {@link #publicKeys}. */
+    /** Signers that sign, exactly {@link #threshold} of them, sorted by ascending index into {@link #publicKeys}. */
     private final List<Account> signers;
     private final List<PublicKey> publicKeys;
     private final int threshold;
     private final AccountAddress accountAddress;
     private final List<Integer> signerIndices;
+    /** Exact BCS size of the MultiKey AccountAuthenticator this account produces. */
+    private final int authenticatorSize;
 
+    /**
+     * @param publicKeys already validated by {@link MultiKeyPublicKey}
+     * @param signers    exactly {@code threshold} signers, sorted by index
+     * @param signerIndices their unique, ascending indices into {@code publicKeys}
+     */
     private MultiKeyAccount(List<Account> signers, List<PublicKey> publicKeys, int threshold, List<Integer> signerIndices) {
-        this.signers = Collections.unmodifiableList(new ArrayList<>(signers));
-        this.publicKeys = publicKeys;
+        this.signers = List.copyOf(signers);
+        this.publicKeys = List.copyOf(publicKeys);
         this.threshold = threshold;
-        this.signerIndices = signerIndices;
+        this.signerIndices = List.copyOf(signerIndices);
         this.accountAddress = deriveAccountAddress();
+        this.authenticatorSize = MultiKeyAuthenticator.serializedSize(this.publicKeys, threshold, this.signerIndices);
     }
 
+    /**
+     * Creates a K-of-N MultiKey account over the Ed25519 keys of {@code privateKeys} (in order).
+     * All keys are available as signers; as with {@link #fromPublicKeysAndSigners}, exactly
+     * {@code threshold} of them (the lowest-index ones) sign.
+     *
+     * @throws IllegalArgumentException if {@code threshold} is not in {@code 1..N} or N is not in {@code 1..32}
+     */
     public static MultiKeyAccount fromPrivateKeys(List<Ed25519PrivateKey> privateKeys, int threshold) {
+        if (privateKeys == null) {
+            throw new IllegalArgumentException("Private keys cannot be null");
+        }
         List<PublicKey> publicKeys = new ArrayList<>();
         List<Account> signers = new ArrayList<>();
         for (Ed25519PrivateKey privateKey : privateKeys) {
@@ -51,12 +71,7 @@ public class MultiKeyAccount extends Account {
             signers.add(signer);
             publicKeys.add(signer.getPublicKey());
         }
-        // For fromPrivateKeys, assume indices are 0, 1, 2, etc.
-        List<Integer> indices = new ArrayList<>();
-        for (int i = 0; i < privateKeys.size(); i++) {
-            indices.add(i);
-        }
-        return new MultiKeyAccount(signers, publicKeys, threshold, indices);
+        return fromPublicKeysAndSigners(publicKeys, signers, threshold);
     }
 
     public static MultiKeyAccount from(List<Account> signers, List<Ed25519PublicKey> publicKeys, int threshold) {
@@ -75,10 +90,17 @@ public class MultiKeyAccount extends Account {
      * {@link SlhDsaSha2128sAccount} (SLH-DSA-SHA2-128s, AnySignature variant 4).
      * Multi-signature accounts cannot be nested as signers.</p>
      *
+     * <p>At least {@code threshold} distinct signers are required. If more are provided, exactly
+     * {@code threshold} of them sign: Ed25519 signers are preferred over SLH-DSA-SHA2-128s
+     * signers (smaller and faster signatures), then lower key indices.</p>
+     *
      * @param publicKeys list of public keys (can be Ed25519, Keyless, SLH-DSA-SHA2-128s, etc.)
      * @param signers list of signers (Ed25519 or SLH-DSA-SHA2-128s single-key accounts)
      * @param threshold minimum signatures required
      * @return MultiKeyAccount instance
+     * @throws IllegalArgumentException if {@code threshold} is not in {@code 1..N}, N is not in
+     *                                  {@code 1..32}, fewer than {@code threshold} signers are given,
+     *                                  two signers share a key, or a signer's key is not in {@code publicKeys}
      */
     public static MultiKeyAccount fromPublicKeysAndSigners(
             List<PublicKey> publicKeys, 
@@ -89,18 +111,24 @@ public class MultiKeyAccount extends Account {
         if (signers == null || publicKeys == null) {
             throw new IllegalArgumentException("Signers and public keys cannot be null");
         }
-        if (signers.size() > threshold) {
-            throw new IllegalArgumentException("Number of signers cannot exceed threshold");
-        }
-        if (signers.size() == 0) {
-            throw new IllegalArgumentException("At least one signer is required");
-        }
-        if (publicKeys.size() == 0) {
+        if (publicKeys.isEmpty()) {
             throw new IllegalArgumentException("At least one public key is required");
         }
-        
+        if (signers.isEmpty()) {
+            throw new IllegalArgumentException("At least one signer is required");
+        }
+        // Validates 1 <= threshold <= N <= 32 and that every key fits in an AnyPublicKey, so the
+        // derived address always belongs to a MultiKey that aptos-core accepts.
+        new MultiKeyPublicKey(publicKeys, threshold);
+        if (signers.size() < threshold) {
+            throw new IllegalArgumentException("Not enough signers: " + threshold + " of "
+                    + publicKeys.size() + " signatures are required but only " + signers.size()
+                    + " signer(s) were provided");
+        }
+
         // Validate signers and find their indices
         List<Object[]> signersAndIndices = new ArrayList<>();
+        boolean[] used = new boolean[publicKeys.size()];
         for (Account signer : signers) {
             if (!isSupportedSigner(signer)) {
                 throw new IllegalArgumentException(
@@ -117,9 +145,24 @@ public class MultiKeyAccount extends Account {
                     " not found in the provided public keys array"
                 );
             }
+            if (used[index]) {
+                throw new IllegalArgumentException(
+                        "Duplicate signer: more than one signer has the public key at index " + index);
+            }
+            used[index] = true;
             signersAndIndices.add(new Object[]{signer, index});
         }
-        
+
+        // Sign with exactly `threshold` signers: aptos-core needs no more, and every extra
+        // signature costs transaction size (7856 bytes for SLH-DSA) and signing time. Prefer
+        // non-SLH-DSA signers (fast, 64-byte signatures), then lower key indices.
+        if (signersAndIndices.size() > threshold) {
+            signersAndIndices.sort(Comparator
+                    .comparing((Object[] pair) -> pair[0] instanceof SlhDsaSha2128sAccount)
+                    .thenComparingInt(pair -> (Integer) pair[1]));
+            signersAndIndices = new ArrayList<>(signersAndIndices.subList(0, threshold));
+        }
+
         // Sort signers by their indices (ascending order)
         signersAndIndices.sort((a, b) -> Integer.compare((Integer) a[1], (Integer) b[1]));
         
@@ -143,22 +186,6 @@ public class MultiKeyAccount extends Account {
                 || signer instanceof SlhDsaSha2128sAccount;
     }
 
-    /**
-     * Finds the index of a public key in the public keys array.
-     *
-     * @param targetKey  the public key to find
-     * @param publicKeys the array of public keys to search in
-     * @return the index of the target key, or -1 if not found
-     */
-    private static int findPublicKeyIndex(Ed25519PublicKey targetKey, List<Ed25519PublicKey> publicKeys) {
-        for (int i = 0; i < publicKeys.size(); i++) {
-            if (publicKeys.get(i).toString().equals(targetKey.toString())) {
-                return i;
-            }
-        }
-        return -1;
-    }
-    
     /**
      * Finds the index of a public key in a generic public keys array.
      *
@@ -241,7 +268,52 @@ public class MultiKeyAccount extends Account {
      */
     @Override
     public AccountAuthenticator signTransactionWithAuthenticator(RawTransaction transaction) throws Exception {
-        return new MultiKeyAuthenticator(publicKeys, signAll(signingMessage(transaction)), threshold, signerIndices);
+        byte[] txnBytes = transaction.bcsToBytes();
+        // SignedTransaction = RawTransaction || TransactionAuthenticator::SingleSender(1 byte) || authenticator
+        checkFitsInTransaction(txnBytes.length + 1);
+        return new MultiKeyAuthenticator(publicKeys, signAll(signingMessage(txnBytes)), threshold, signerIndices);
+    }
+
+    /**
+     * Signs a multi-agent or fee-payer message with every signer. Fails before signing if the
+     * raw transaction plus this account's authenticator alone already exceed
+     * {@link SignedTransaction#MAX_TRANSACTION_SIZE_BYTES}.
+     */
+    @Override
+    public AccountAuthenticator signTransactionWithAuthenticator(RawTransactionWithData transaction) {
+        // RawTransaction || TransactionAuthenticator variant (1 byte) || ... || this authenticator
+        checkFitsInTransaction(transaction.getRawTransaction().bcsToBytes().length + 1);
+        return signWithAuthenticator(transaction.signingMessage());
+    }
+
+    /**
+     * Throws if a signed transaction made of {@code otherBytes} plus this account's authenticator
+     * cannot fit in {@link SignedTransaction#MAX_TRANSACTION_SIZE_BYTES}. The authenticator size is
+     * known exactly before signing, so over-sized transactions (e.g. many SLH-DSA signers, 7856
+     * bytes each) are rejected without spending time on signing.
+     */
+    private void checkFitsInTransaction(int otherBytes) {
+        long total = (long) otherBytes + authenticatorSize;
+        if (total > SignedTransaction.MAX_TRANSACTION_SIZE_BYTES) {
+            throw new IllegalArgumentException("Signed transaction would be at least " + total
+                    + " bytes (MultiKey authenticator: " + authenticatorSize + " bytes for " + signers.size()
+                    + " signature(s)), exceeding the maximum transaction size of "
+                    + SignedTransaction.MAX_TRANSACTION_SIZE_BYTES + " bytes");
+        }
+    }
+
+    /**
+     * Not supported: a MultiKey account is controlled by its K-of-N {@link MultiKeyPublicKey}, and
+     * a single {@link Signature} cannot satisfy it. (Previously this verified against the first
+     * Ed25519 key only, accepting a signature from just one of the keys.) Verify each signer's
+     * signature against the corresponding entry of {@link #getPublicKeys()} instead.
+     *
+     * @throws UnsupportedOperationException always
+     */
+    @Override
+    public boolean verifySignature(byte[] message, Signature signature) {
+        throw new UnsupportedOperationException(
+                "MultiKeyAccount cannot verify a single Signature; verify each signer against getPublicKeys()");
     }
 
     /**
@@ -272,10 +344,13 @@ public class MultiKeyAccount extends Account {
     }
 
     private static byte[] signingMessage(RawTransaction transaction) {
+        return signingMessage(transaction.bcsToBytes());
+    }
+
+    private static byte[] signingMessage(byte[] txnBytes) {
         // Match Ed25519Account.signTransaction: sha3("APTOS::RawTransaction") || BCS(RawTransaction)
         byte[] domain = "APTOS::RawTransaction".getBytes(StandardCharsets.UTF_8);
         byte[] prefixHash = CryptoUtils.sha3_256(domain);
-        byte[] txnBytes = transaction.bcsToBytes();
         byte[] signingMessage = new byte[prefixHash.length + txnBytes.length];
         System.arraycopy(prefixHash, 0, signingMessage, 0, prefixHash.length);
         System.arraycopy(txnBytes, 0, signingMessage, prefixHash.length, txnBytes.length);
@@ -336,11 +411,15 @@ public class MultiKeyAccount extends Account {
         return keys;
     }
 
-    /** Returns the signers, sorted by ascending index into {@link #getPublicKeys()}. */
+    /**
+     * Returns the signers that sign (exactly {@link #getThreshold()} of them), sorted by ascending
+     * index into {@link #getPublicKeys()}.
+     */
     public List<Account> getSigners() {
         return signers;
     }
 
+    /** Returns the account's public keys, in index order, as an unmodifiable list. */
     public List<PublicKey> getPublicKeys() {
         return publicKeys;
     }

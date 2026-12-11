@@ -16,12 +16,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Account.fromDerivationPath(path, mnemonic, SigningScheme.SLH_DSA_SHA2_128S)`, and the
   corresponding `Bip44Utils` / `Bip39Utils.isValidMnemonic` helpers), including BIP-39 English
   wordlist and checksum validation, matching `aptos-ts-sdk` PR #1003 (#34).
+- `SignedTransaction.MAX_TRANSACTION_SIZE_BYTES` (65536, aptos-core's 64 KiB
+  `max_transaction_size_in_bytes`) and `MultiKeyAuthenticator.serializedSize(...)` (#37).
 
 ### Changed
+- **Breaking:** `MultiKeyAccount.fromPublicKeysAndSigners` / `from` / `fromPrivateKeys` now validate
+  the MultiKey the way aptos-core does: `1 <= threshold <= N <= 32` (via `MultiKeyPublicKey`), at
+  least `threshold` signers, and no two signers with the same key. Previously a 2-of-2 with one
+  signer, duplicate signers, or a threshold above N (or above 255, which was truncated to a byte)
+  were accepted and produced addresses or transactions the chain rejects (#37).
+- **Breaking:** a `MultiKeyAccount` now signs with exactly `threshold` signers. When more signers
+  are supplied, Ed25519 signers are preferred over SLH-DSA-SHA2-128s signers (64-byte vs
+  7856-byte signatures), then lower key indices; `getSigners()`, `getSignerIndices()` and
+  `getPrivateKeys()` return only the signing set. `fromPublicKeysAndSigners` no longer rejects more
+  signers than the threshold, and `fromPrivateKeys(keys, k)` now produces `k` signatures instead of
+  one per key (still valid on chain, and smaller) (#37).
+- **Breaking:** `MultiKeyAccount.verifySignature` now throws `UnsupportedOperationException`, like
+  `MultiKeyPublicKey.verifySignature`. It previously verified against the first Ed25519 key only,
+  so a single signature from one key of a 2-of-2 returned `true`, and it threw
+  `IllegalStateException` for accounts without an Ed25519 key (#37).
+- **Breaking:** the `MultiKeyAuthenticator` constructors validate their inputs: `1 <= threshold <= N
+  <= 32`, one signature per signer index, indices unique and in range, at least `threshold`
+  signatures, and each signature of the same scheme as the key at its index. Out-of-order signer
+  indices are sorted together with their signatures. Invalid inputs now fail at construction instead
+  of at serialization (or not at all) (#37).
+- **Breaking:** assembling a `SignedTransaction` larger than 64 KiB throws
+  `IllegalArgumentException`. `MultiKeyAccount.signTransactionWithAuthenticator` checks the size
+  before signing, so e.g. a MultiKey needing nine SLH-DSA signatures fails immediately instead of
+  after several seconds of signing (#37).
+- `MultiKeyAccount.getPublicKeys()` and the `MultiKeyAuthenticator` getters return unmodifiable
+  copies; mutating the caller's list no longer desynchronizes the keys from the cached address (#37).
 - Standardized `RawTransaction.DEFAULT_MAX_GAS` from `1_000_000L` to `2_000_000L` to match the
   Aptos TypeScript, Rust, and Go v2 SDKs. At the default gas unit price of `100`, accounts must
   hold at least `200_000_000` octas (`2.0 APT`) to satisfy the transaction fee balance check when
   using the default max gas limit (#36).
+
+### Fixed
+- `MultiKeyAuthenticator.getAuthenticationKey()` and `getPublicKey()` no longer throw
+  `Unsupported public key type: AnyPublicKey` for keys pre-wrapped in `AnyPublicKey` (#37).
+- Removed a stale duplicate Javadoc block ("A 4-byte bitmap") in `MultiKeyAuthenticator` (#37).
+
+### Security
+- `Bip44Utils` wipes intermediate secrets after use: the HMAC-SHA512 digest and its key /
+  chain-code halves, the 37-byte child-derivation buffer holding the parent key, intermediate
+  derived keys, the master seed in `derivePrivateKey`, the mnemonic bytes, and the PBKDF2 `U` /
+  accumulator blocks (#37).
+- `SlhDsaSha2128sPrivateKey.sign` wipes the SK.seed / SK.prf copies that BouncyCastle's
+  `SLHDSASigner` makes on every `init` (zeroed reflectively after signing, as BouncyCastle has no
+  API for it), making the 2.0.0 note "Temporary seed copies are wiped after use" accurate. Buffers
+  internal to BouncyCastle's signing engine and the JDK's `SecretKeySpec` copies of HMAC keys
+  remain out of reach (#37).
 
 ## [2.0.0] - 2026-12-04
 
