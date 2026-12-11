@@ -176,12 +176,18 @@ public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
      * is not possible (e.g. a future BouncyCastle renames them), this is empty and the copies are
      * left to the garbage collector.
      */
-    private static final Field[] SIGNER_SECRET_FIELDS = lookupSignerSecretFields();
+    private static final Field[] SIGNER_SECRET_FIELDS =
+            lookupSecretFields(SLHDSASigner.class, "skSeed", "skPrf");
 
-    private static Field[] lookupSignerSecretFields() {
+    /**
+     * Looks up the private {@code byte[]} fields {@code seedName} and {@code prfName} of
+     * {@code owner} and makes them accessible; returns an empty array if either is missing, not a
+     * {@code byte[]}, or cannot be made accessible. Package-private so the fallback is testable.
+     */
+    static Field[] lookupSecretFields(Class<?> owner, String seedName, String prfName) {
         try {
-            Field skSeed = SLHDSASigner.class.getDeclaredField("skSeed");
-            Field skPrf = SLHDSASigner.class.getDeclaredField("skPrf");
+            Field skSeed = owner.getDeclaredField(seedName);
+            Field skPrf = owner.getDeclaredField(prfName);
             if (skSeed.getType() != byte[].class || skPrf.getType() != byte[].class) {
                 return new Field[0];
             }
@@ -195,13 +201,21 @@ public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
 
     /** Zeroes the secret-key copies held by {@code signer}; returns whether all were wiped. */
     static boolean wipeSignerSecrets(SLHDSASigner signer) {
-        if (SIGNER_SECRET_FIELDS.length == 0) {
+        return wipeSecretFields(SIGNER_SECRET_FIELDS, signer);
+    }
+
+    /**
+     * Zeroes the {@code byte[]} values of {@code fields} in {@code target}; returns whether all
+     * were wiped ({@code false} if {@code fields} is empty or any field could not be read).
+     */
+    static boolean wipeSecretFields(Field[] fields, Object target) {
+        if (fields.length == 0) {
             return false;
         }
         boolean wiped = true;
-        for (Field field : SIGNER_SECRET_FIELDS) {
+        for (Field field : fields) {
             try {
-                byte[] value = (byte[]) field.get(signer);
+                byte[] value = (byte[]) field.get(target);
                 if (value != null) {
                     Arrays.fill(value, (byte) 0);
                 }
