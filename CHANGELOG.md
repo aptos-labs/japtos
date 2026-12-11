@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after several seconds of signing.
 - `MultiKeyAccount.getPublicKeys()` and the `MultiKeyAuthenticator` getters return unmodifiable
   copies; mutating the caller's list no longer desynchronizes the keys from the cached address.
+- Standardized `RawTransaction.DEFAULT_MAX_GAS` from `1_000_000L` to `2_000_000L` to match the
+  Aptos TypeScript, Rust, and Go v2 SDKs. At the default gas unit price of `100`, accounts must
+  hold at least `200_000_000` octas (`2.0 APT`) to satisfy the transaction fee balance check when
+  using the default max gas limit.
 
 ### Fixed
 - `MultiKeyAuthenticator.getAuthenticationKey()` and `getPublicKey()` no longer throw
