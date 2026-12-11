@@ -132,8 +132,9 @@ class MultiKeyAccountValidationTest {
         for (int i = 0; i <= MultiKeyPublicKey.MAX_KEYS; i++) {
             tooMany.add(Ed25519PrivateKey.generate().publicKey());
         }
-        MultiKeyAuthenticator oversized = new MultiKeyAuthenticator(tooMany, sk.sign(msg), 1, List.of(0));
-        assertThrows(IllegalArgumentException.class, oversized::bcsToBytes);
+        // Rejected at construction, before anything is serialized.
+        assertThrows(IllegalArgumentException.class,
+                () -> new MultiKeyAuthenticator(tooMany, sk.sign(msg), 1, List.of(0)));
 
         List<PublicKey> two = List.of(sk.publicKey(), Ed25519PrivateKey.generate().publicKey());
         assertThrows(IllegalArgumentException.class,

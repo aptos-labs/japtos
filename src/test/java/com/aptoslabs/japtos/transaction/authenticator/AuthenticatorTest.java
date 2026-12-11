@@ -133,18 +133,19 @@ class AuthenticatorTest {
         assertEquals(2, multi.getSignatures().size());
         assertEquals(0x03, multi.bcsToBytes()[0]);
 
-        // signer index >= 32 rejected
-        MultiKeyAuthenticator bad = new MultiKeyAuthenticator(keys, sig, 1, List.of(40));
-        assertThrows(IllegalArgumentException.class, () -> bad.serialize(new Serializer()));
+        // out-of-range signer index rejected at construction
+        assertThrows(IllegalArgumentException.class,
+                () -> new MultiKeyAuthenticator(keys, sig, 1, List.of(40)));
     }
 
     @Test
-    @DisplayName("MultiKeyAuthenticator with no signatures yields an empty signature blob")
+    @DisplayName("MultiKeyAuthenticator rejects an authenticator with no signatures")
     void multiKeyAuthenticatorEmptySignatures() {
         List<PublicKey> keys = List.of(pub);
-        MultiKeyAuthenticator empty =
-                new MultiKeyAuthenticator(keys, List.<Signature>of(), 1, List.of(0));
-        assertEquals(0, empty.getSignature().length);
+        assertThrows(IllegalArgumentException.class,
+                () -> new MultiKeyAuthenticator(keys, List.<Signature>of(), 1, List.of(0)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new MultiKeyAuthenticator(keys, List.<Signature>of(), 1, List.of()));
     }
 
     @Test

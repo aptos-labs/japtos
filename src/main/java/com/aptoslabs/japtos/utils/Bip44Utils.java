@@ -194,7 +194,12 @@ public class Bip44Utils {
             byte[] salt = saltString.getBytes(StandardCharsets.UTF_8);
 
             // Simple PBKDF2 implementation
-            return pbkdf2(normalizedMnemonic.getBytes(StandardCharsets.UTF_8), salt, 2048, 64);
+            byte[] password = normalizedMnemonic.getBytes(StandardCharsets.UTF_8);
+            try {
+                return pbkdf2(password, salt, 2048, 64);
+            } finally {
+                Arrays.fill(password, (byte) 0);
+            }
         } catch (Exception e) {
             Logger.error("Failed to derive seed from mnemonic", e);
             throw new RuntimeException("Failed to derive seed from mnemonic", e);
@@ -215,16 +220,25 @@ public class Bip44Utils {
             throw new IllegalArgumentException("Invalid derivation path: " + path);
         }
 
-        byte[] seed = mnemonicToSeed(mnemonic);
-        DerivedKeys masterKeys = deriveKey(ED25519_SEED.getBytes(StandardCharsets.UTF_8), seed);
-
         List<Integer> pathComponents = parsePath(path);
-
-        DerivedKeys currentKeys = masterKeys;
-        for (int component : pathComponents) {
-            currentKeys = ckdPriv(currentKeys, component + HARDENED_OFFSET);
+        byte[] seed = mnemonicToSeed(mnemonic);
+        DerivedKeys currentKeys;
+        try {
+            currentKeys = deriveKey(ED25519_SEED.getBytes(StandardCharsets.UTF_8), seed);
+        } finally {
+            Arrays.fill(seed, (byte) 0);
         }
-
+        for (int component : pathComponents) {
+            DerivedKeys next;
+            try {
+                next = ckdPriv(currentKeys, component + HARDENED_OFFSET);
+            } finally {
+                Arrays.fill(currentKeys.key, (byte) 0);
+                Arrays.fill(currentKeys.chainCode, (byte) 0);
+            }
+            currentKeys = next;
+        }
+        Arrays.fill(currentKeys.chainCode, (byte) 0);
         return currentKeys.key;
     }
 
@@ -241,11 +255,16 @@ public class Bip44Utils {
             SecretKeySpec secretKey = new SecretKeySpec(hmacKey, "HmacSHA512");
             mac.init(secretKey);
             byte[] digest = mac.doFinal(data);
-
             byte[] key = Arrays.copyOfRange(digest, 0, 32);
             byte[] chainCode = Arrays.copyOfRange(digest, 32, 64);
-
-            return new DerivedKeys(key, chainCode);
+            try {
+                // DerivedKeys stores its own copies; wipe the intermediates.
+                return new DerivedKeys(key, chainCode);
+            } finally {
+                Arrays.fill(digest, (byte) 0);
+                Arrays.fill(key, (byte) 0);
+                Arrays.fill(chainCode, (byte) 0);
+            }
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
             Logger.error("Failed to derive key", e);
             throw new RuntimeException("Failed to derive key", e);
@@ -260,8 +279,8 @@ public class Bip44Utils {
      * @return the derived child keys
      */
     private static DerivedKeys ckdPriv(DerivedKeys parentKeys, int index) {
+        ByteBuffer buffer = ByteBuffer.allocate(37); // 1 + 32 + 4 bytes
         try {
-            ByteBuffer buffer = ByteBuffer.allocate(37); // 1 + 32 + 4 bytes
             buffer.put((byte) 0); // 0x00 padding for hardened derivation
             buffer.put(parentKeys.key); // 32-byte parent private key
             buffer.putInt(index); // 4-byte index
@@ -270,6 +289,9 @@ public class Bip44Utils {
         } catch (Exception e) {
             Logger.error("Failed to derive child key", e);
             throw new RuntimeException("Failed to derive child key", e);
+        } finally {
+            // The buffer holds the parent private key.
+            Arrays.fill(buffer.array(), (byte) 0);
         }
     }
 
@@ -325,18 +347,30 @@ public class Bip44Utils {
             block[salt.length + 2] = (byte) (i >>> 8);
             block[salt.length + 3] = (byte) i;
 
-            byte[] u = mac.doFinal(block);
-            byte[] temp = Arrays.copyOf(u, u.length);
+            // u holds U_j and temp the running XOR (the output block): both are secret.
+            byte[] u = new byte[hashLength];
+            byte[] temp = new byte[hashLength];
+            try {
+                mac.update(block);
+                mac.doFinal(u, 0);
+                System.arraycopy(u, 0, temp, 0, hashLength);
 
-            for (int j = 1; j < iterations; j++) {
-                u = mac.doFinal(u);
-                for (int k = 0; k < u.length; k++) {
-                    temp[k] ^= u[k];
+                for (int j = 1; j < iterations; j++) {
+                    mac.update(u);
+                    mac.doFinal(u, 0); // reuse u instead of allocating a fresh array per round
+                    for (int k = 0; k < u.length; k++) {
+                        temp[k] ^= u[k];
+                    }
                 }
-            }
 
-            int copyLength = Math.min(temp.length, keyLength - (i - 1) * hashLength);
-            System.arraycopy(temp, 0, result, (i - 1) * hashLength, copyLength);
+                int copyLength = Math.min(temp.length, keyLength - (i - 1) * hashLength);
+                System.arraycopy(temp, 0, result, (i - 1) * hashLength, copyLength);
+            } catch (javax.crypto.ShortBufferException e) {
+                throw new IllegalStateException("HMAC output buffer too small", e);
+            } finally {
+                Arrays.fill(u, (byte) 0);
+                Arrays.fill(temp, (byte) 0);
+            }
         }
 
         return result;

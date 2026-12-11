@@ -61,6 +61,12 @@ import java.util.List;
  * @since 1.0.0
  */
 public class SignedTransaction implements Serializable {
+    /**
+     * Maximum BCS size of a signed transaction accepted by aptos-core
+     * ({@code max_transaction_size_in_bytes}, 64 KiB).
+     */
+    public static final int MAX_TRANSACTION_SIZE_BYTES = 64 * 1024;
+
     private final RawTransaction rawTransaction;
     private final Serializable authenticator; // Can be either Ed25519 or MultiEd25519
 
@@ -98,11 +104,25 @@ public class SignedTransaction implements Serializable {
         } else {
             throw new IllegalArgumentException("Unsupported authenticator type: " + authenticator.getClass().getName());
         }
+        checkSize();
     }
 
     private SignedTransaction(RawTransaction rawTransaction, Serializable transactionAuthenticator) {
         this.rawTransaction = rawTransaction;
         this.authenticator = transactionAuthenticator;
+        checkSize();
+    }
+
+    /**
+     * Rejects a transaction that aptos-core would refuse for exceeding
+     * {@link #MAX_TRANSACTION_SIZE_BYTES}, with a clear message instead of a submission error.
+     */
+    private void checkSize() {
+        int size = bcsToBytes().length;
+        if (size > MAX_TRANSACTION_SIZE_BYTES) {
+            throw new IllegalArgumentException("Signed transaction is " + size
+                    + " bytes, exceeding the maximum transaction size of " + MAX_TRANSACTION_SIZE_BYTES + " bytes");
+        }
     }
 
     /**
