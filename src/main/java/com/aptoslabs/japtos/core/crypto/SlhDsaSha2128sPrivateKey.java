@@ -15,6 +15,7 @@ import org.bouncycastle.crypto.signers.SLHDSASigner;
 
 import javax.security.auth.Destroyable;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -159,8 +160,70 @@ public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
         }
         checkNotDestroyed();
         SLHDSASigner signer = new SLHDSASigner();
-        signer.init(true, bcPrivateKey);
-        return SlhDsaSha2128sSignature.fromBytes(signer.generateSignature(message));
+        try {
+            // init() stores clones of SK.seed and SK.prf (getSeed()/getPrf() return copies) in
+            // the signer's private fields; they are wiped in the finally block.
+            signer.init(true, bcPrivateKey);
+            return SlhDsaSha2128sSignature.fromBytes(signer.generateSignature(message));
+        } finally {
+            wipeSignerSecrets(signer);
+        }
+    }
+
+    /**
+     * Private {@code byte[]} fields of BouncyCastle's {@link SLHDSASigner} holding secret-key
+     * copies. BouncyCastle offers no API to clear them, so they are reached reflectively; if that
+     * is not possible (e.g. a future BouncyCastle renames them), this is empty and the copies are
+     * left to the garbage collector.
+     */
+    private static final Field[] SIGNER_SECRET_FIELDS = lookupSignerSecretFields();
+
+    private static Field[] lookupSignerSecretFields() {
+        try {
+            Field skSeed = SLHDSASigner.class.getDeclaredField("skSeed");
+            Field skPrf = SLHDSASigner.class.getDeclaredField("skPrf");
+            if (skSeed.getType() != byte[].class || skPrf.getType() != byte[].class) {
+                return new Field[0];
+            }
+            skSeed.setAccessible(true);
+            skPrf.setAccessible(true);
+            return new Field[]{skSeed, skPrf};
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return new Field[0];
+        }
+    }
+
+    /** Zeroes the secret-key copies held by {@code signer}; returns whether all were wiped. */
+    static boolean wipeSignerSecrets(SLHDSASigner signer) {
+        if (SIGNER_SECRET_FIELDS.length == 0) {
+            return false;
+        }
+        boolean wiped = true;
+        for (Field field : SIGNER_SECRET_FIELDS) {
+            try {
+                byte[] value = (byte[]) field.get(signer);
+                if (value != null) {
+                    Arrays.fill(value, (byte) 0);
+                }
+            } catch (IllegalAccessException | RuntimeException e) {
+                wiped = false;
+            }
+        }
+        return wiped;
+    }
+
+    /** Returns the signer's secret-key copies (test hook for verifying they are wiped). */
+    static byte[][] signerSecretsForTesting(SLHDSASigner signer) throws IllegalAccessException {
+        byte[][] values = new byte[SIGNER_SECRET_FIELDS.length][];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = (byte[]) SIGNER_SECRET_FIELDS[i].get(signer);
+        }
+        return values;
+    }
+
+    /** Package-private access to the BouncyCastle key for tests. */
+    SLHDSAPrivateKeyParameters bcPrivateKeyForTesting() {
+        return bcPrivateKey;
     }
 
     public SlhDsaSha2128sPublicKey publicKey() {
