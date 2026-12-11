@@ -7,13 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- Standardized `RawTransaction.DEFAULT_MAX_GAS` from `1_000_000L` to `2_000_000L` to match the
-  Aptos TypeScript, Rust, and Go v2 SDKs. At the default gas unit price of `100`, accounts must
-  hold at least `200_000_000` octas (`2.0 APT`) to satisfy the transaction fee balance check when
-  using the default max gas limit.
-
-## [2.0.1] - 2026-12-08
+## [2.0.1] - 2026-12-11
 
 ### Added
 - Restored SLIP-0010/BIP-44 hardened mnemonic key derivation for SLH-DSA-SHA2-128s
@@ -22,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Account.fromDerivationPath(path, mnemonic, SigningScheme.SLH_DSA_SHA2_128S)`, and the
   corresponding `Bip44Utils` / `Bip39Utils.isValidMnemonic` helpers), including BIP-39 English
   wordlist and checksum validation, matching `aptos-ts-sdk` PR #1003 (#34).
+
+### Changed
+- Standardized `RawTransaction.DEFAULT_MAX_GAS` from `1_000_000L` to `2_000_000L` to match the
+  Aptos TypeScript, Rust, and Go v2 SDKs. At the default gas unit price of `100`, accounts must
+  hold at least `200_000_000` octas (`2.0 APT`) to satisfy the transaction fee balance check when
+  using the default max gas limit (#36).
 
 ## [2.0.0] - 2026-12-04
 
