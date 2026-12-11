@@ -332,7 +332,14 @@ public class Bip44Utils {
         Mac mac = Mac.getInstance("HmacSHA512");
         SecretKeySpec secretKey = new SecretKeySpec(password, "HmacSHA512");
         mac.init(secretKey);
+        return pbkdf2(mac, salt, iterations, keyLength);
+    }
 
+    /**
+     * PBKDF2 core over an already-initialized HMAC ({@code mac} keyed with the password).
+     * Package-private so the defensive {@code ShortBufferException} handling is testable.
+     */
+    static byte[] pbkdf2(Mac mac, byte[] salt, int iterations, int keyLength) {
         byte[] result = new byte[keyLength];
         int hashLength = mac.getMacLength();
         int blocks = (keyLength + hashLength - 1) / hashLength;
