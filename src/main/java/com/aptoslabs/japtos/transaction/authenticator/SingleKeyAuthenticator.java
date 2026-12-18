@@ -49,6 +49,8 @@ public class SingleKeyAuthenticator implements AccountAuthenticator {
                     signatureVariant == AnySignature.VARIANT_KEYLESS;
             case AnyPublicKey.VARIANT_SLH_DSA_SHA2_128S ->
                     signatureVariant == AnySignature.VARIANT_SLH_DSA_SHA2_128S;
+            case AnyPublicKey.VARIANT_ML_DSA_44 ->
+                    signatureVariant == AnySignature.VARIANT_ML_DSA_44;
             default -> false;
         };
     }

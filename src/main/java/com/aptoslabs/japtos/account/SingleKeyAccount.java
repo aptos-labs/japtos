@@ -21,7 +21,8 @@ import com.aptoslabs.japtos.transaction.authenticator.SingleKeyAuthenticator;
  * carrying {@code AnySignature} variant 0); in a
  * {@link com.aptoslabs.japtos.transaction.SignedTransaction} it is wrapped in
  * TransactionAuthenticator SingleSender (variant 4). This matches
- * {@link SlhDsaSha2128sAccount}, which uses the same scheme for SLH-DSA keys.</p>
+ * {@link SlhDsaSha2128sAccount} and {@link MlDsa44Account}, which use the same scheme for
+ * post-quantum keys.</p>
  *
  * <p><strong>Legacy Ed25519 accounts:</strong> the same Ed25519 key also controls a
  * different, legacy account at {@code sha3_256(pk || 0x00)} that uses the Ed25519

@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  *   <li>Mnemonic to seed conversion using PBKDF2</li>
  *   <li>HMAC-SHA512 based key derivation</li>
  *   <li>BIP44 path validation for Aptos (coin type 637)</li>
- *   <li>Hardened derivation support for Ed25519 and SLH-DSA-SHA2-128s</li>
+ *   <li>Hardened derivation support for Ed25519, SLH-DSA-SHA2-128s, and ML-DSA-44</li>
  * </ul>
  *
  * @see <a href="https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki">BIP-44</a>
@@ -45,6 +45,11 @@ public class Bip44Utils {
      * <p>Note: This is not standardized but is described in AIP-137.</p>
      */
     public static final String SLH_DSA_SHA2_128S_SEED = "SLH-DSA-SHA2-128s seed";
+
+    /**
+     * The ML-DSA-44 seed phrase for SLIP-0010 hardened HD derivation.
+     */
+    public static final String ML_DSA_44_SEED = "ML-DSA-44 seed";
 
     /**
      * Hardened derivation offset (2^31).
@@ -165,6 +170,63 @@ public class Bip44Utils {
             // See [AIP-137](https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-137-post-quantum-aptos-accounts-via-slh-dsa-sha2-128s.md#support-for-slip-0010-hd-wallets) for why it is okay to rely partially on the chain code here.
             System.arraycopy(current.chainCode, 0, threeSeeds, 32, 16);
             return threeSeeds;
+        } finally {
+            Arrays.fill(current.key, (byte) 0);
+            Arrays.fill(current.chainCode, (byte) 0);
+        }
+    }
+
+    /**
+     * Derives the 32-byte ML-DSA-44 private key seed ({@code ξ}) from a BIP-39 English mnemonic,
+     * using SLIP-0010 with root HMAC key {@value #ML_DSA_44_SEED} and hardened derivation only.
+     * Returns the 32-byte derived key {@code k_d} directly (no chain code bytes are used).
+     *
+     * <p>Validates the normalized mnemonic against the BIP-39 English wordlist and checksum.</p>
+     *
+     * @param path     an Aptos BIP44 hardened derivation path ({@code m/44'/637'/a'/c'/i'})
+     * @param mnemonic the BIP39 English mnemonic seed phrase
+     * @return the 32-byte ML-DSA-44 seed material
+     * @throws IllegalArgumentException if the path is invalid or the mnemonic is not a valid BIP-39 English phrase
+     */
+    public static byte[] deriveMlDsa44PrivateKey(String path, String mnemonic) {
+        if (!isValidHardenedPath(path)) {
+            throw new IllegalArgumentException("Invalid derivation path: " + path);
+        }
+        if (!Bip39Utils.isValidMnemonic(mnemonic)) {
+            throw new IllegalArgumentException("Invalid BIP-39 mnemonic phrase");
+        }
+        byte[] seed = mnemonicToSeed(mnemonic);
+        try {
+            return deriveMlDsa44PrivateKeyFromSeed(path, seed);
+        } finally {
+            Arrays.fill(seed, (byte) 0);
+        }
+    }
+
+    /**
+     * Seed-based variant of {@link #deriveMlDsa44PrivateKey(String, String)}.
+     *
+     * @param path a fully-hardened derivation path
+     * @param seed the raw master seed bytes
+     * @return the 32-byte ML-DSA-44 seed material ({@code k_d})
+     */
+    public static byte[] deriveMlDsa44PrivateKeyFromSeed(String path, byte[] seed) {
+        if (!isValidGenericHardenedPath(path)) {
+            throw new IllegalArgumentException("Invalid derivation path " + path);
+        }
+        if (seed == null || seed.length == 0) {
+            throw new IllegalArgumentException("Seed cannot be null or empty");
+        }
+        DerivedKeys current = deriveKey(
+                ML_DSA_44_SEED.getBytes(StandardCharsets.UTF_8), seed);
+        try {
+            for (int segment : parsePath(path)) {
+                DerivedKeys next = ckdPriv(current, segment + HARDENED_OFFSET);
+                Arrays.fill(current.key, (byte) 0);
+                Arrays.fill(current.chainCode, (byte) 0);
+                current = next;
+            }
+            return Arrays.copyOf(current.key, 32);
         } finally {
             Arrays.fill(current.key, (byte) 0);
             Arrays.fill(current.chainCode, (byte) 0);
