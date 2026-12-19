@@ -260,14 +260,18 @@ public class MlDsa44PrivateKey implements Serializable, Destroyable {
 
     /** Returns a copy of the 32-byte seed material; callers should zero it after use. */
     public byte[] toBytes() {
-        checkNotDestroyed();
-        return Arrays.copyOf(seed, seed.length);
+        synchronized (seed) {
+            checkNotDestroyed();
+            return Arrays.copyOf(seed, seed.length);
+        }
     }
 
     /** Raw lowercase hex of the 32-byte seed material, without {@code 0x}. */
     public String toHexString() {
-        checkNotDestroyed();
-        return HexUtils.bytesToHex(seed);
+        synchronized (seed) {
+            checkNotDestroyed();
+            return HexUtils.bytesToHex(seed);
+        }
     }
 
     @Override
@@ -277,14 +281,18 @@ public class MlDsa44PrivateKey implements Serializable, Destroyable {
 
     /** AIP-80 form, e.g. {@code ml-dsa-44-priv-0x<64 hex chars>}. */
     public String toAIP80String() {
-        checkNotDestroyed();
-        return Aip80.format(AIP80_PREFIX, seed);
+        synchronized (seed) {
+            checkNotDestroyed();
+            return Aip80.format(AIP80_PREFIX, seed);
+        }
     }
 
     @Override
     public void serialize(Serializer serializer) throws IOException {
-        checkNotDestroyed();
-        serializer.serializeBytes(seed);
+        synchronized (seed) {
+            checkNotDestroyed();
+            serializer.serializeBytes(seed);
+        }
     }
 
     public static MlDsa44PrivateKey deserialize(Deserializer deserializer) throws IOException {
@@ -309,9 +317,9 @@ public class MlDsa44PrivateKey implements Serializable, Destroyable {
     @Override
     public void destroy() {
         synchronized (seed) {
+            destroyed = true;
             Arrays.fill(seed, (byte) 0);
             bcPrivateKey.destroy();
-            destroyed = true;
         }
     }
 
@@ -332,9 +340,30 @@ public class MlDsa44PrivateKey implements Serializable, Destroyable {
         if (this == obj) return true;
         if (obj == null || getClass() != obj.getClass()) return false;
         MlDsa44PrivateKey other = (MlDsa44PrivateKey) obj;
-        return destroyed == other.destroyed
-                && publicKey.equals(other.publicKey)
-                && MessageDigest.isEqual(seed, other.seed);
+        if (!publicKey.equals(other.publicKey)) {
+            return false;
+        }
+        boolean thisDestroyed;
+        boolean otherDestroyed;
+        byte[] thisSeed;
+        byte[] otherSeed;
+        synchronized (this.seed) {
+            thisDestroyed = this.destroyed;
+            thisSeed = Arrays.copyOf(this.seed, this.seed.length);
+        }
+        try {
+            synchronized (other.seed) {
+                otherDestroyed = other.destroyed;
+                otherSeed = Arrays.copyOf(other.seed, other.seed.length);
+            }
+            try {
+                return thisDestroyed == otherDestroyed && MessageDigest.isEqual(thisSeed, otherSeed);
+            } finally {
+                Arrays.fill(otherSeed, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(thisSeed, (byte) 0);
+        }
     }
 
     /** Derived from the public key so that no secret-dependent value is exposed. */

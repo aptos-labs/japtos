@@ -15,8 +15,15 @@ import org.junit.jupiter.api.Test;
 
 import javax.security.auth.Destroyable;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -213,5 +220,192 @@ class MlDsa44HardeningTest {
         assertNotEquals(key, null);
         assertNotEquals(key, (Object) key.publicKey());
         assertNotEquals(key, (Object) SEED_32);
+
+        MlDsa44PrivateKey destroyedCopy = MlDsa44PrivateKey.fromHex(SEED_32);
+        destroyedCopy.destroy();
+        assertNotEquals(key, destroyedCopy);
+        assertNotEquals(destroyedCopy, key);
+
+        MlDsa44PrivateKey secondDestroyedCopy = MlDsa44PrivateKey.fromHex(SEED_32);
+        secondDestroyedCopy.destroy();
+        assertEquals(destroyedCopy, secondDestroyedCopy);
+
+        // An active all-zero seed key must not equal a destroyed all-zero seed key.
+        MlDsa44PrivateKey allZeroActive = MlDsa44PrivateKey.fromBytes(new byte[MlDsa44PrivateKey.LENGTH]);
+        MlDsa44PrivateKey allZeroDestroyed = MlDsa44PrivateKey.fromBytes(new byte[MlDsa44PrivateKey.LENGTH]);
+        allZeroDestroyed.destroy();
+        assertNotEquals(allZeroActive, allZeroDestroyed);
+        assertNotEquals(allZeroDestroyed, allZeroActive);
+    }
+
+    @Test
+    @DisplayName("concurrent destroy() never leaks zeroed or torn secrets to reading methods or deadlocks equals()")
+    void concurrentDestroyAndSecretReaders() throws Exception {
+        byte[] expectedSeed = HexUtils.hexToBytes(SEED_32);
+        String expectedAip80 = MlDsa44PrivateKey.AIP80_PREFIX + "0x" + SEED_32;
+        Serializer expectedSerializer = new Serializer();
+        key.serialize(expectedSerializer);
+        byte[] expectedSerialized = expectedSerializer.toByteArray();
+
+        MlDsa44PrivateKey activeReference = MlDsa44PrivateKey.fromHex(SEED_32);
+        MlDsa44PrivateKey destroyedReference = MlDsa44PrivateKey.fromHex(SEED_32);
+        destroyedReference.destroy();
+
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        try {
+            int rounds = 40;
+            for (int round = 0; round < rounds; round++) {
+                MlDsa44PrivateKey target = MlDsa44PrivateKey.fromHex(SEED_32);
+                MlDsa44PrivateKey peer = MlDsa44PrivateKey.fromHex(SEED_32);
+                CountDownLatch ready = new CountDownLatch(6);
+                CountDownLatch go = new CountDownLatch(1);
+                AtomicReference<Throwable> failure = new AtomicReference<>();
+
+                List<Future<?>> futures = new ArrayList<>();
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    awaitQuietly(go);
+                    try {
+                        while (!target.isDestroyed()) {
+                            byte[] bytes = target.toBytes();
+                            if (!Arrays.equals(expectedSeed, bytes)) {
+                                failure.compareAndSet(null,
+                                        new AssertionError("toBytes() observed torn/zeroed seed"));
+                                return;
+                            }
+                            String hex = target.toHexString();
+                            if (!SEED_32.equals(hex)) {
+                                failure.compareAndSet(null,
+                                        new AssertionError("toHexString() observed torn/zeroed seed: " + hex));
+                                return;
+                            }
+                        }
+                    } catch (IllegalStateException expected) {
+                        // Expected once destroy() sets destroyed = true.
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                    }
+                }));
+
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    awaitQuietly(go);
+                    try {
+                        while (!target.isDestroyed()) {
+                            String aip80 = target.toAIP80String();
+                            if (!expectedAip80.equals(aip80)) {
+                                failure.compareAndSet(null,
+                                        new AssertionError("toAIP80String() observed torn/zeroed seed: " + aip80));
+                                return;
+                            }
+                            Serializer serializer = new Serializer();
+                            target.serialize(serializer);
+                            if (!Arrays.equals(expectedSerialized, serializer.toByteArray())) {
+                                failure.compareAndSet(null,
+                                        new AssertionError("serialize() observed torn/zeroed seed"));
+                                return;
+                            }
+                        }
+                    } catch (IllegalStateException expected) {
+                        // Expected once destroy() sets destroyed = true.
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                    }
+                }));
+
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    awaitQuietly(go);
+                    try {
+                        while (!target.isDestroyed()) {
+                            MlDsa44Signature sig = target.sign(MESSAGE);
+                            if (!target.publicKey().verifySignature(MESSAGE, sig)) {
+                                failure.compareAndSet(null,
+                                        new AssertionError("sign() produced unverifiable signature"));
+                                return;
+                            }
+                        }
+                    } catch (IllegalStateException expected) {
+                        // Expected once destroy() sets destroyed = true.
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                    }
+                }));
+
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    awaitQuietly(go);
+                    try {
+                        for (int i = 0; i < 100; i++) {
+                            // Cross-compare in both directions while both keys are being destroyed.
+                            target.equals(peer);
+                            // destroy() is monotonic: once equal to destroyedReference, it must
+                            // never subsequently equal activeReference.
+                            boolean eqDestroyed = target.equals(destroyedReference);
+                            if (eqDestroyed && target.equals(activeReference)) {
+                                failure.compareAndSet(null,
+                                        new AssertionError("Destroyed key subsequently equaled active reference"));
+                                return;
+                            }
+                        }
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                    }
+                }));
+
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    awaitQuietly(go);
+                    try {
+                        for (int i = 0; i < 100; i++) {
+                            if (i == 50) {
+                                peer.destroy();
+                            }
+                            peer.equals(target);
+                        }
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                    }
+                }));
+
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    awaitQuietly(go);
+                    try {
+                        Thread.yield();
+                        target.destroy();
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                    }
+                }));
+
+                assertTrue(ready.await(5, TimeUnit.SECONDS), "worker threads failed to start");
+                go.countDown();
+                for (Future<?> f : futures) {
+                    f.get(10, TimeUnit.SECONDS);
+                }
+                if (failure.get() != null) {
+                    fail("Concurrent destroy() race failure on round " + round, failure.get());
+                }
+                assertTrue(target.isDestroyed());
+                assertThrows(IllegalStateException.class, target::toBytes);
+                assertThrows(IllegalStateException.class, target::toHexString);
+                assertThrows(IllegalStateException.class, target::toAIP80String);
+                assertThrows(IllegalStateException.class, () -> target.serialize(new Serializer()));
+                assertEquals(destroyedReference, target);
+                assertNotEquals(activeReference, target);
+            }
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }
