@@ -4,6 +4,8 @@ import com.aptoslabs.japtos.bcs.Serializer;
 import com.aptoslabs.japtos.core.crypto.AnyPublicKey;
 import com.aptoslabs.japtos.core.crypto.AnySignature;
 import com.aptoslabs.japtos.core.crypto.Ed25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MlDsa44PublicKey;
+import com.aptoslabs.japtos.core.crypto.MlDsa44Signature;
 import com.aptoslabs.japtos.core.crypto.MultiKeyPublicKey;
 import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
@@ -117,6 +119,8 @@ public class MultiKeyAuthenticator implements AccountAuthenticator {
         boolean matches;
         if (key instanceof SlhDsaSha2128sPublicKey) {
             matches = signature instanceof SlhDsaSha2128sSignature;
+        } else if (key instanceof MlDsa44PublicKey) {
+            matches = signature instanceof MlDsa44Signature;
         } else if (key instanceof Ed25519PublicKey) {
             matches = signature.getClass() == Signature.class;
         } else {
@@ -145,7 +149,14 @@ public class MultiKeyAuthenticator implements AccountAuthenticator {
             if (key instanceof AnyPublicKey any) {
                 key = any.getPublicKey();
             }
-            int sigLength = key instanceof SlhDsaSha2128sPublicKey ? SlhDsaSha2128sSignature.LENGTH : Signature.LENGTH;
+            int sigLength;
+            if (key instanceof SlhDsaSha2128sPublicKey) {
+                sigLength = SlhDsaSha2128sSignature.LENGTH;
+            } else if (key instanceof MlDsa44PublicKey) {
+                sigLength = MlDsa44Signature.LENGTH;
+            } else {
+                sigLength = Signature.LENGTH;
+            }
             size += 1 /* AnySignature variant */ + ulebSize(sigLength) + sigLength;
         }
         int bitmapLength = (publicKeys.size() + 7) / 8;

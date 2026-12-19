@@ -20,6 +20,7 @@ public class AnySignature implements Serializable {
     public static final int VARIANT_SECP256R1_WEBAUTHN = 2;
     public static final int VARIANT_KEYLESS = 3;
     public static final int VARIANT_SLH_DSA_SHA2_128S = 4;
+    public static final int VARIANT_ML_DSA_44 = 5;
 
     private final Signature signature;
     private final int variant;
@@ -31,6 +32,8 @@ public class AnySignature implements Serializable {
         this.signature = signature;
         if (signature instanceof SlhDsaSha2128sSignature) {
             this.variant = VARIANT_SLH_DSA_SHA2_128S;
+        } else if (signature instanceof MlDsa44Signature) {
+            this.variant = VARIANT_ML_DSA_44;
         } else if (signature.getClass() == Signature.class) {
             this.variant = VARIANT_ED25519;
         } else {
@@ -64,6 +67,8 @@ public class AnySignature implements Serializable {
             }
             case VARIANT_SLH_DSA_SHA2_128S:
                 return new AnySignature(SlhDsaSha2128sSignature.deserialize(deserializer), variant);
+            case VARIANT_ML_DSA_44:
+                return new AnySignature(MlDsa44Signature.deserialize(deserializer), variant);
             case VARIANT_SECP256K1:
                 throw new IOException("AnySignature variant 1 (Secp256k1Ecdsa) is not supported by this SDK");
             case VARIANT_SECP256R1_WEBAUTHN:

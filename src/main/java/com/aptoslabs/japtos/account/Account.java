@@ -3,6 +3,7 @@ package com.aptoslabs.japtos.account;
 import com.aptoslabs.japtos.core.AccountAddress;
 import com.aptoslabs.japtos.core.AuthenticationKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PrivateKey;
+import com.aptoslabs.japtos.core.crypto.MlDsa44PrivateKey;
 import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
 import com.aptoslabs.japtos.core.crypto.SlhDsaSha2128sPrivateKey;
@@ -87,7 +88,7 @@ public abstract class Account {
     /**
      * Generates a new single-signer account for the specified signing scheme.
      *
-     * @param scheme the signing scheme ({@link SigningScheme#ED25519} or {@link SigningScheme#SLH_DSA_SHA2_128S})
+     * @param scheme the signing scheme ({@link SigningScheme#ED25519}, {@link SigningScheme#SLH_DSA_SHA2_128S}, or {@link SigningScheme#ML_DSA_44})
      * @return a new Account using the requested signing scheme
      * @throws IllegalArgumentException if the scheme is null or does not support single-key generation
      */
@@ -98,6 +99,7 @@ public abstract class Account {
         return switch (scheme) {
             case ED25519 -> Ed25519Account.generate();
             case SLH_DSA_SHA2_128S -> SlhDsaSha2128sAccount.create();
+            case ML_DSA_44 -> MlDsa44Account.create();
             default -> throw new IllegalArgumentException("Unsupported single-key signing scheme: " + scheme);
         };
     }
@@ -163,6 +165,27 @@ public abstract class Account {
     }
 
     /**
+     * Creates an ML-DSA-44 account from an existing ML-DSA-44 private key.
+     *
+     * @param privateKey the ML-DSA-44 private key
+     * @return a new MlDsa44Account instance
+     */
+    public static MlDsa44Account fromPrivateKey(MlDsa44PrivateKey privateKey) {
+        return MlDsa44Account.fromPrivateKey(privateKey);
+    }
+
+    /**
+     * Creates an ML-DSA-44 account from an existing private key and optional rotated address.
+     *
+     * @param privateKey the ML-DSA-44 private key
+     * @param address    optional account address (if rotated); derived from the public key when null
+     * @return a new MlDsa44Account instance
+     */
+    public static MlDsa44Account fromPrivateKey(MlDsa44PrivateKey privateKey, AccountAddress address) {
+        return MlDsa44Account.fromPrivateKey(privateKey, address);
+    }
+
+    /**
      * Creates an account from a BIP44 derivation path and mnemonic seed phrase.
      *
      * <p>This method generates an Ed25519Account using hierarchical deterministic
@@ -203,15 +226,15 @@ public abstract class Account {
     /**
      * Creates an account from a derivation path and mnemonic for the specified signing scheme.
      *
-     * <p>For {@link SigningScheme#SLH_DSA_SHA2_128S}, the normalized mnemonic is validated
-     * against the BIP-39 English wordlist and checksum.</p>
+     * <p>For {@link SigningScheme#SLH_DSA_SHA2_128S} and {@link SigningScheme#ML_DSA_44}, the
+     * normalized mnemonic is validated against the BIP-39 English wordlist and checksum.</p>
      *
      * @param path     the hardened derivation path (e.g., {@code m/44'/637'/0'/0'/0'})
      * @param mnemonic the BIP39 mnemonic seed phrase
-     * @param scheme   the signing scheme ({@link SigningScheme#ED25519} or {@link SigningScheme#SLH_DSA_SHA2_128S})
+     * @param scheme   the signing scheme ({@link SigningScheme#ED25519}, {@link SigningScheme#SLH_DSA_SHA2_128S}, or {@link SigningScheme#ML_DSA_44})
      * @return a new Account derived from the path and mnemonic
      * @throws IllegalArgumentException if the scheme is null/unsupported, the path is invalid,
-     *                                  or (for SLH-DSA-SHA2-128s) the mnemonic fails BIP-39 validation
+     *                                  or (for SLH-DSA-SHA2-128s / ML-DSA-44) the mnemonic fails BIP-39 validation
      */
     public static Account fromDerivationPath(String path, String mnemonic, SigningScheme scheme) {
         if (scheme == null) {
@@ -220,6 +243,7 @@ public abstract class Account {
         return switch (scheme) {
             case ED25519 -> Ed25519Account.fromDerivationPath(path, mnemonic);
             case SLH_DSA_SHA2_128S -> SlhDsaSha2128sAccount.createFromDerivationPath(path, mnemonic);
+            case ML_DSA_44 -> MlDsa44Account.createFromDerivationPath(path, mnemonic);
             default -> throw new IllegalArgumentException("Unsupported single-key signing scheme: " + scheme);
         };
     }
@@ -403,7 +427,9 @@ public abstract class Account {
         MULTI_ED25519,
         MULTI_KEY,
         /** SLH-DSA-SHA2-128s post-quantum scheme via SingleKey (AIP-137). */
-        SLH_DSA_SHA2_128S
+        SLH_DSA_SHA2_128S,
+        /** FIPS 204 ML-DSA-44 post-quantum scheme via SingleKey. */
+        ML_DSA_44
     }
 
     /**

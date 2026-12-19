@@ -11,7 +11,7 @@ import java.util.Arrays;
 
 /**
  * Wrapper for any public key type supported by Aptos.
- * This allows SingleKey and MultiKey accounts to contain mixed key types (Ed25519, Keyless, SLH-DSA-SHA2-128s, etc.).
+ * This allows SingleKey and MultiKey accounts to contain mixed key types (Ed25519, Keyless, SLH-DSA-SHA2-128s, ML-DSA-44, etc.).
  * Matches TypeScript SDK's AnyPublicKey implementation.
  */
 public class AnyPublicKey implements PublicKey, Serializable {
@@ -25,6 +25,7 @@ public class AnyPublicKey implements PublicKey, Serializable {
     public static final int VARIANT_KEYLESS = 3;
     public static final int VARIANT_FEDERATED_KEYLESS = 4;
     public static final int VARIANT_SLH_DSA_SHA2_128S = 5;
+    public static final int VARIANT_ML_DSA_44 = 6;
     
     private final PublicKey publicKey;
     private final int variant;
@@ -48,6 +49,8 @@ public class AnyPublicKey implements PublicKey, Serializable {
             this.variant = VARIANT_KEYLESS;
         } else if (publicKey instanceof SlhDsaSha2128sPublicKey) {
             this.variant = VARIANT_SLH_DSA_SHA2_128S;
+        } else if (publicKey instanceof MlDsa44PublicKey) {
+            this.variant = VARIANT_ML_DSA_44;
         } else {
             throw new IllegalArgumentException("Unsupported public key type: " + publicKey.getClass().getName());
         }
@@ -74,6 +77,9 @@ public class AnyPublicKey implements PublicKey, Serializable {
                 break;
             case VARIANT_SLH_DSA_SHA2_128S:
                 publicKey = SlhDsaSha2128sPublicKey.deserialize(deserializer);
+                break;
+            case VARIANT_ML_DSA_44:
+                publicKey = MlDsa44PublicKey.deserialize(deserializer);
                 break;
             case VARIANT_SECP256K1:
                 throw new IOException("AnyPublicKey variant 1 (Secp256k1Ecdsa) is not supported by this SDK");
@@ -105,6 +111,8 @@ public class AnyPublicKey implements PublicKey, Serializable {
             ((KeylessPublicKey) publicKey).serialize(serializer);
         } else if (publicKey instanceof SlhDsaSha2128sPublicKey) {
             ((SlhDsaSha2128sPublicKey) publicKey).serialize(serializer);
+        } else if (publicKey instanceof MlDsa44PublicKey) {
+            ((MlDsa44PublicKey) publicKey).serialize(serializer);
         } else {
             throw new IOException("Cannot serialize unsupported public key type");
         }

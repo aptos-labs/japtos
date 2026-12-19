@@ -65,7 +65,7 @@ class AnyKeyDeserializationTest {
     }
 
     @Test
-    @DisplayName("AnyPublicKey(Keyless) and AnyPublicKey(SLH-DSA) round-trip")
+    @DisplayName("AnyPublicKey(Keyless), AnyPublicKey(SLH-DSA), and AnyPublicKey(ML-DSA-44) round-trip")
     void anyPublicKeyOtherRoundTrips() throws IOException {
         byte[] commitment = new byte[32];
         for (int i = 0; i < commitment.length; i++) {
@@ -81,10 +81,16 @@ class AnyKeyDeserializationTest {
         AnyPublicKey decodedSlh = AnyPublicKey.deserialize(new Deserializer(bcs(slh)));
         assertEquals(slh, decodedSlh);
         assertArrayEquals(bcs(slh), bcs(decodedSlh));
+
+        AnyPublicKey mlDsa = new AnyPublicKey(MlDsa44PrivateKey.generate().publicKey());
+        AnyPublicKey decodedMlDsa = AnyPublicKey.deserialize(new Deserializer(bcs(mlDsa)));
+        assertEquals(AnyPublicKey.VARIANT_ML_DSA_44, decodedMlDsa.getVariant());
+        assertEquals(mlDsa, decodedMlDsa);
+        assertArrayEquals(bcs(mlDsa), bcs(decodedMlDsa));
     }
 
     @Test
-    @DisplayName("AnySignature(Ed25519) round-trips")
+    @DisplayName("AnySignature(Ed25519) and AnySignature(ML-DSA-44) round-trip")
     void anySignatureEd25519RoundTrip() throws IOException {
         AnySignature sig = new AnySignature(ED_KEY.sign("hello".getBytes()));
         byte[] bytes = bcs(sig);
@@ -93,6 +99,15 @@ class AnyKeyDeserializationTest {
         assertEquals(0, d.remaining());
         assertEquals(sig, decoded);
         assertArrayEquals(bytes, bcs(decoded));
+
+        AnySignature mlDsaSig = new AnySignature(MlDsa44PrivateKey.generate().sign("hello".getBytes()));
+        byte[] mlDsaBytes = bcs(mlDsaSig);
+        Deserializer d2 = new Deserializer(mlDsaBytes);
+        AnySignature decodedMlDsa = AnySignature.deserialize(d2);
+        assertEquals(0, d2.remaining());
+        assertEquals(AnySignature.VARIANT_ML_DSA_44, decodedMlDsa.getVariant());
+        assertEquals(mlDsaSig, decodedMlDsa);
+        assertArrayEquals(mlDsaBytes, bcs(decodedMlDsa));
     }
 
     @ParameterizedTest(name = "AnyPublicKey variant {0} -> {1}")
