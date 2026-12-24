@@ -195,16 +195,27 @@ class SlhDsaSha2128sHardeningTest {
     }
 
     @Test
-    @DisplayName("strict AIP-80 parsing accepts an upper-case 0X after the prefix")
-    void strictAip80UpperCaseHexPrefix() {
-        SlhDsaSha2128sPrivateKey parsed =
-                SlhDsaSha2128sPrivateKey.fromHex(SlhDsaSha2128sPrivateKey.AIP80_PREFIX + "0X" + SEED_48, true);
-        assertEquals(key, parsed);
+    @DisplayName("strict AIP-80 parsing rejects uppercase 0X, missing 0x, and surrounding whitespace")
+    void strictAip80RejectsUpperCaseHexPrefixAndWhitespace() {
         SlhDsaSha2128sPublicKey pub = key.publicKey();
-        assertEquals(pub, SlhDsaSha2128sPublicKey.fromHex(
-                SlhDsaSha2128sPublicKey.AIP80_PREFIX + "0X" + HexUtils.bytesToHex(pub.toBytes()), true));
+        String pubHex = HexUtils.bytesToHex(pub.toBytes());
+
+        // Lenient mode still accepts uppercase 0X and surrounding whitespace.
+        assertEquals(key, SlhDsaSha2128sPrivateKey.fromHex(SlhDsaSha2128sPrivateKey.AIP80_PREFIX + "0X" + SEED_48));
+        assertEquals(key, SlhDsaSha2128sPrivateKey.fromHex("  " + key.toAIP80String() + "  "));
+        assertEquals(pub, SlhDsaSha2128sPublicKey.fromHex(SlhDsaSha2128sPublicKey.AIP80_PREFIX + "0X" + pubHex));
+
+        // Strict mode requires literal lowercase 0x and no leading/trailing whitespace.
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromHex(SlhDsaSha2128sPrivateKey.AIP80_PREFIX + "0X" + SEED_48, true));
         assertThrows(IllegalArgumentException.class,
                 () -> SlhDsaSha2128sPrivateKey.fromHex(SlhDsaSha2128sPrivateKey.AIP80_PREFIX + SEED_48, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromHex(" " + key.toAIP80String(), true));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromHex(key.toAIP80String() + " ", true));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPublicKey.fromHex(SlhDsaSha2128sPublicKey.AIP80_PREFIX + "0X" + pubHex, true));
     }
 
     @Test

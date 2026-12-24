@@ -190,16 +190,24 @@ class MlDsa44Test {
         assertFalse(priv.toString().contains(aip80));
 
         assertEquals(priv, MlDsa44PrivateKey.fromHex(aip80));
+        assertEquals(priv, MlDsa44PrivateKey.fromHex("  " + aip80 + "  "));
         assertEquals(priv, MlDsa44PrivateKey.fromHex(aip80, true));
-        assertEquals(priv, MlDsa44PrivateKey.fromHex("  " + aip80 + "  ", true));
         assertEquals(priv, MlDsa44PrivateKey.fromHex("0x" + SEED_32));
         assertEquals(priv, MlDsa44PrivateKey.fromHex(SEED_32));
 
-        // Strict mode rejects raw hex, 0x-only hex, missing 0x after prefix, and wrong scheme prefix.
+        // Strict mode rejects raw hex, 0x-only hex, missing 0x, uppercase 0X, whitespace, and wrong scheme prefix.
         assertThrows(IllegalArgumentException.class, () -> MlDsa44PrivateKey.fromHex(SEED_32, true));
         assertThrows(IllegalArgumentException.class, () -> MlDsa44PrivateKey.fromHex("0x" + SEED_32, true));
         assertThrows(IllegalArgumentException.class,
                 () -> MlDsa44PrivateKey.fromHex("ml-dsa-44-priv-" + SEED_32, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PrivateKey.fromHex("ml-dsa-44-priv-0X" + SEED_32, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PrivateKey.fromHex(" " + aip80, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PrivateKey.fromHex(aip80 + " ", true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PrivateKey.fromHex("  " + aip80 + "  ", true));
         assertThrows(IllegalArgumentException.class,
                 () -> MlDsa44PrivateKey.fromHex("ed25519-priv-0x" + SEED_32, true));
         assertThrows(IllegalArgumentException.class,
@@ -400,8 +408,14 @@ class MlDsa44Test {
                 "m/44'/637'/-1'/0'/0'",
                 "m/44'/637'/+1'/0'/0'",
                 "m/44'/637'/0h/0'/0'",
+                "m/44'/637'/00'/0'/0'",
+                "m/44'/637'/01'/0'/0'",
+                "m/44'/637'/0'/00'/0'",
+                "m/44'/637'/0'/0'/00'",
                 "m/44'/637'/2147483648'/0'/0'",
                 "m/44'/637'/999999999999'/0'/0'")) {
+            assertFalse(Bip44Utils.isValidHardenedPath(badPath),
+                    "isValidHardenedPath should reject " + badPath);
             assertThrows(IllegalArgumentException.class,
                     () -> MlDsa44PrivateKey.fromDerivationPath(badPath, TEST_MNEMONIC),
                     "fromDerivationPath should reject " + badPath);
@@ -409,10 +423,16 @@ class MlDsa44Test {
                     () -> Bip44Utils.deriveMlDsa44PrivateKey(badPath, TEST_MNEMONIC),
                     "deriveMlDsa44PrivateKey should reject " + badPath);
         }
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/00'"));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/0'/01'"));
         assertThrows(IllegalArgumentException.class,
                 () -> MlDsa44PrivateKey.fromDerivationPath(null, TEST_MNEMONIC));
         assertThrows(IllegalArgumentException.class,
                 () -> Bip44Utils.deriveMlDsa44PrivateKeyFromSeed("invalid", rawSeed));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveMlDsa44PrivateKeyFromSeed("m/00'", rawSeed));
+        assertThrows(IllegalArgumentException.class,
+                () -> Bip44Utils.deriveMlDsa44PrivateKeyFromSeed("m/0'/01'", rawSeed));
         assertThrows(IllegalArgumentException.class,
                 () -> Bip44Utils.deriveMlDsa44PrivateKeyFromSeed("m/2147483648'", rawSeed));
         assertThrows(IllegalArgumentException.class,

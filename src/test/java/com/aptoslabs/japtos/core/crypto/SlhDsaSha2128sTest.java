@@ -136,16 +136,20 @@ class SlhDsaSha2128sTest {
         assertFalse(priv.toString().contains(aip80));
 
         assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex(aip80));
+        assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex("  " + aip80 + "  "));
         assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex(aip80, true));
-        assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex("  " + aip80 + "  ", true));
         assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex("0x" + SEED_48));
         assertEquals(priv, SlhDsaSha2128sPrivateKey.fromHex(SEED_48));
 
-        // Strict mode rejects raw hex, 0x-only hex, missing 0x after prefix, and wrong scheme prefix.
+        // Strict mode rejects raw hex, 0x-only hex, missing 0x, uppercase 0X, whitespace, and wrong scheme prefix.
         assertThrows(IllegalArgumentException.class, () -> SlhDsaSha2128sPrivateKey.fromHex(SEED_48, true));
         assertThrows(IllegalArgumentException.class, () -> SlhDsaSha2128sPrivateKey.fromHex("0x" + SEED_48, true));
         assertThrows(IllegalArgumentException.class,
                 () -> SlhDsaSha2128sPrivateKey.fromHex("slh-dsa-sha2-128s-priv-" + SEED_48, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromHex("slh-dsa-sha2-128s-priv-0X" + SEED_48, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> SlhDsaSha2128sPrivateKey.fromHex("  " + aip80 + "  ", true));
         assertThrows(IllegalArgumentException.class,
                 () -> SlhDsaSha2128sPrivateKey.fromHex("ed25519-priv-0x" + SEED_48, true));
     }
@@ -309,6 +313,7 @@ class SlhDsaSha2128sTest {
         assertFalse(Bip44Utils.isValidGenericHardenedPath(""));
         assertFalse(Bip44Utils.isValidGenericHardenedPath("m/44/637/0/0/0"));
         assertFalse(Bip44Utils.isValidGenericHardenedPath("m/0h"));
+        assertFalse(Bip44Utils.isValidGenericHardenedPath("m/00'"));
         assertFalse(Bip44Utils.isValidGenericHardenedPath("m/-1'"));
         assertFalse(Bip44Utils.isValidGenericHardenedPath("m/2147483648'"));
         assertFalse(Bip44Utils.isValidGenericHardenedPath("m/999999999999'"));
@@ -336,6 +341,7 @@ class SlhDsaSha2128sTest {
                 "m/44'/637'/-1'/0'/0'",
                 "m/44'/637'/+1'/0'/0'",
                 "m/44'/637'/0h/0'/0'",
+                "m/44'/637'/00'/0'/0'",
                 "m/44'/637'/2147483648'/0'/0'",
                 "m/44'/637'/999999999999'/0'/0'")) {
             assertFalse(Bip44Utils.isValidHardenedPath(badPath),

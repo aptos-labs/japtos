@@ -201,16 +201,41 @@ class MlDsa44HardeningTest {
     }
 
     @Test
-    @DisplayName("strict AIP-80 parsing accepts an upper-case 0X after the prefix")
-    void strictAip80UpperCaseHexPrefix() {
-        MlDsa44PrivateKey parsed =
-                MlDsa44PrivateKey.fromHex(MlDsa44PrivateKey.AIP80_PREFIX + "0X" + SEED_32, true);
-        assertEquals(key, parsed);
+    @DisplayName("strict AIP-80 parsing rejects uppercase 0X, missing 0x, and surrounding whitespace")
+    void strictAip80RejectsUpperCaseHexPrefixAndWhitespace() {
         MlDsa44PublicKey pub = key.publicKey();
-        assertEquals(pub, MlDsa44PublicKey.fromHex(
-                MlDsa44PublicKey.AIP80_PREFIX + "0X" + HexUtils.bytesToHex(pub.toBytes()), true));
+        String pubHex = HexUtils.bytesToHex(pub.toBytes());
+        String sigHex = signature.toHexString();
+
+        // Lenient mode still accepts uppercase 0X and surrounding whitespace.
+        assertEquals(key, MlDsa44PrivateKey.fromHex(MlDsa44PrivateKey.AIP80_PREFIX + "0X" + SEED_32));
+        assertEquals(key, MlDsa44PrivateKey.fromHex("  " + key.toAIP80String() + "  "));
+        assertEquals(pub, MlDsa44PublicKey.fromHex(MlDsa44PublicKey.AIP80_PREFIX + "0X" + pubHex));
+        assertEquals(pub, MlDsa44PublicKey.fromHex("  " + pub.toAIP80String() + "  "));
+        assertEquals(signature, MlDsa44Signature.fromHex(MlDsa44Signature.AIP80_PREFIX + "0X" + sigHex));
+        assertEquals(signature, MlDsa44Signature.fromHex("  " + signature.toAIP80String() + "  "));
+
+        // Strict mode requires literal lowercase 0x and no leading/trailing whitespace.
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PrivateKey.fromHex(MlDsa44PrivateKey.AIP80_PREFIX + "0X" + SEED_32, true));
         assertThrows(IllegalArgumentException.class,
                 () -> MlDsa44PrivateKey.fromHex(MlDsa44PrivateKey.AIP80_PREFIX + SEED_32, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PrivateKey.fromHex(" " + key.toAIP80String(), true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PrivateKey.fromHex(key.toAIP80String() + " ", true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PublicKey.fromHex(MlDsa44PublicKey.AIP80_PREFIX + "0X" + pubHex, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PublicKey.fromHex(" " + pub.toAIP80String(), true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44PublicKey.fromHex(pub.toAIP80String() + " ", true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44Signature.fromHex(MlDsa44Signature.AIP80_PREFIX + "0X" + sigHex, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44Signature.fromHex(" " + signature.toAIP80String(), true));
+        assertThrows(IllegalArgumentException.class,
+                () -> MlDsa44Signature.fromHex(signature.toAIP80String() + " ", true));
     }
 
     @Test

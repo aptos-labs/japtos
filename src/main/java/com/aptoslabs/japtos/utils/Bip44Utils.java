@@ -63,20 +63,20 @@ public class Bip44Utils {
 
     /**
      * Regex pattern for validating Aptos BIP44 hardened paths.
-     * Format: m/44'/637'/account'/change'/address_index'
+     * Format: m/44'/637'/account'/change'/address_index' (no leading zeros on multi-digit indices).
      */
     private static final Pattern APTOS_HARDENED_PATH_PATTERN =
-            Pattern.compile("^m/44'/637'/[0-9]+'/[0-9]+'/[0-9]+'$");
+            Pattern.compile("^m/44'/637'/(0|[1-9][0-9]*)'/(0|[1-9][0-9]*)'/(0|[1-9][0-9]*)'$");
 
     private static final Pattern GENERIC_HARDENED_PATH_PATTERN =
-            Pattern.compile("^m(/[0-9]+')*$");
+            Pattern.compile("^m(/(0|[1-9][0-9]*)')*$");
 
     /**
      * Validates whether a derivation path follows the Aptos BIP44 hardened format.
      *
      * <p>Valid paths must follow the format: m/44'/637'/account'/change'/address_index'
-     * where all components are hardened (indicated by the apostrophe) and each index is
-     * strictly below {@code 2^31}.</p>
+     * where all components are hardened (indicated by the apostrophe), each index is
+     * strictly below {@code 2^31}, and multi-digit indices have no leading zeros.</p>
      *
      * @param path the derivation path to validate
      * @return true if the path is valid, false otherwise
@@ -89,7 +89,7 @@ public class Bip44Utils {
 
     /**
      * Validates whether {@code path} is a fully-hardened path such as {@code m} or {@code m/0'/1'/2'}
-     * with every segment index strictly below {@code 2^31}.
+     * with every segment index strictly below {@code 2^31} and no leading zeros on multi-digit indices.
      *
      * @param path the derivation path to validate
      * @return true if the path is valid, false otherwise
@@ -105,7 +105,7 @@ public class Bip44Utils {
         for (int i = 1; i < parts.length; i++) {
             String digits = parts[i].substring(0, parts[i].length() - 1);
             try {
-                // Pattern already restricts digits to [0-9]+, so parseInt succeeds iff 0 <= index < 2^31.
+                // Pattern already restricts digits to 0 or [1-9][0-9]*, so parseInt succeeds iff 0 <= index < 2^31.
                 Integer.parseInt(digits);
             } catch (NumberFormatException e) {
                 return false;
