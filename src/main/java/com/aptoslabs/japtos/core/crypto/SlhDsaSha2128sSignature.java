@@ -42,12 +42,12 @@ public class SlhDsaSha2128sSignature extends Signature implements Serializable {
      * @param strict if {@code true}, requires the AIP-80 prefix ({@code slh-dsa-sha2-128s-sig-0x...})
      */
     public static SlhDsaSha2128sSignature fromHex(String hex, boolean strict) {
-        return fromBytes(SlhDsaAip80.parse(hex, AIP80_PREFIX, strict, "Signature", "signature"));
+        return fromBytes(Aip80.parse(hex, AIP80_PREFIX, strict, "Signature", "signature"));
     }
 
     /** AIP-80 form: {@code slh-dsa-sha2-128s-sig-0x<15712 hex chars>}. */
     public String toAIP80String() {
-        return SlhDsaAip80.format(AIP80_PREFIX, toBytes());
+        return Aip80.format(AIP80_PREFIX, toBytes());
     }
 
     @Override

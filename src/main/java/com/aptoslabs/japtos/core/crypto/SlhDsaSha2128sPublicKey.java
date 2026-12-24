@@ -63,12 +63,12 @@ public class SlhDsaSha2128sPublicKey implements PublicKey, Serializable {
      * @param strict if {@code true}, requires the AIP-80 prefix ({@code slh-dsa-sha2-128s-pub-0x...})
      */
     public static SlhDsaSha2128sPublicKey fromHex(String hex, boolean strict) {
-        return fromBytes(SlhDsaAip80.parse(hex, AIP80_PREFIX, strict, "PublicKey", "public key"));
+        return fromBytes(Aip80.parse(hex, AIP80_PREFIX, strict, "PublicKey", "public key"));
     }
 
     /** AIP-80 form, e.g. {@code slh-dsa-sha2-128s-pub-0x<64 hex chars>}. */
     public String toAIP80String() {
-        return SlhDsaAip80.format(AIP80_PREFIX, key);
+        return Aip80.format(AIP80_PREFIX, key);
     }
 
     @Override

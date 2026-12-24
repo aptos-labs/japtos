@@ -102,7 +102,7 @@ public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
      * @param strict if {@code true}, requires the AIP-80 prefix ({@code slh-dsa-sha2-128s-priv-0x...})
      */
     public static SlhDsaSha2128sPrivateKey fromHex(String hex, boolean strict) {
-        byte[] bytes = SlhDsaAip80.parse(hex, AIP80_PREFIX, strict, "PrivateKey", "private key");
+        byte[] bytes = Aip80.parse(hex, AIP80_PREFIX, strict, "PrivateKey", "private key");
         try {
             return fromBytes(bytes);
         } finally {
@@ -264,7 +264,7 @@ public class SlhDsaSha2128sPrivateKey implements Serializable, Destroyable {
     /** AIP-80 form, e.g. {@code slh-dsa-sha2-128s-priv-0x<96 hex chars>}. */
     public String toAIP80String() {
         checkNotDestroyed();
-        return SlhDsaAip80.format(AIP80_PREFIX, threeSeeds);
+        return Aip80.format(AIP80_PREFIX, threeSeeds);
     }
 
     @Override

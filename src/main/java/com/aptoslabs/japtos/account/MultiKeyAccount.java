@@ -6,9 +6,11 @@ import com.aptoslabs.japtos.core.AuthenticationKey;
 import com.aptoslabs.japtos.core.crypto.AnyPublicKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PrivateKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MlDsa44Signature;
 import com.aptoslabs.japtos.core.crypto.MultiKeyPublicKey;
 import com.aptoslabs.japtos.core.crypto.PublicKey;
 import com.aptoslabs.japtos.core.crypto.Signature;
+import com.aptoslabs.japtos.core.crypto.SlhDsaSha2128sSignature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
 import com.aptoslabs.japtos.transaction.RawTransactionWithData;
 import com.aptoslabs.japtos.transaction.SignedTransaction;
@@ -26,8 +28,8 @@ import java.util.List;
 /**
  * MultiKey account implementation that matches TypeScript SDK's MultiKeyAccount.
  * This uses authentication scheme 3 (MultiKey) and BCS serialization.
- * Supports mixed key types (Ed25519, Keyless, SLH-DSA-SHA2-128s, etc.) via AnyPublicKey wrapper;
- * signers may be Ed25519 or SLH-DSA-SHA2-128s single-key accounts.
+ * Supports mixed key types (Ed25519, Keyless, SLH-DSA-SHA2-128s, ML-DSA-44, etc.) via AnyPublicKey wrapper;
+ * signers may be Ed25519, SLH-DSA-SHA2-128s, or ML-DSA-44 single-key accounts.
  */
 public class MultiKeyAccount extends Account {
     /** Signers that sign, exactly {@link #threshold} of them, sorted by ascending index into {@link #publicKeys}. */
@@ -86,16 +88,17 @@ public class MultiKeyAccount extends Account {
      *
      * <p>Supported signers are single-key accounts whose signatures can be carried in an
      * {@link com.aptoslabs.japtos.core.crypto.AnySignature}: {@link Ed25519Account} /
-     * {@link SingleKeyAccount} (Ed25519, AnySignature variant 0) and
-     * {@link SlhDsaSha2128sAccount} (SLH-DSA-SHA2-128s, AnySignature variant 4).
+     * {@link SingleKeyAccount} (Ed25519, AnySignature variant 0),
+     * {@link SlhDsaSha2128sAccount} (SLH-DSA-SHA2-128s, AnySignature variant 4), and
+     * {@link MlDsa44Account} (ML-DSA-44, AnySignature variant 5).
      * Multi-signature accounts cannot be nested as signers.</p>
      *
      * <p>At least {@code threshold} distinct signers are required. If more are provided, exactly
-     * {@code threshold} of them sign: Ed25519 signers are preferred over SLH-DSA-SHA2-128s
-     * signers (smaller and faster signatures), then lower key indices.</p>
+     * {@code threshold} of them sign: signers with smaller signatures are preferred
+     * (Ed25519 &lt; ML-DSA-44 &lt; SLH-DSA-SHA2-128s), then lower key indices.</p>
      *
-     * @param publicKeys list of public keys (can be Ed25519, Keyless, SLH-DSA-SHA2-128s, etc.)
-     * @param signers list of signers (Ed25519 or SLH-DSA-SHA2-128s single-key accounts)
+     * @param publicKeys list of public keys (can be Ed25519, Keyless, SLH-DSA-SHA2-128s, ML-DSA-44, etc.)
+     * @param signers list of signers (Ed25519, SLH-DSA-SHA2-128s, or ML-DSA-44 single-key accounts)
      * @param threshold minimum signatures required
      * @return MultiKeyAccount instance
      * @throws IllegalArgumentException if {@code threshold} is not in {@code 1..N}, N is not in
@@ -133,7 +136,7 @@ public class MultiKeyAccount extends Account {
             if (!isSupportedSigner(signer)) {
                 throw new IllegalArgumentException(
                         "Unsupported MultiKey signer: " + (signer == null ? "null" : signer.getClass().getName())
-                                + ". Signers must be Ed25519 or SLH-DSA-SHA2-128s single-key accounts");
+                                + ". Signers must be Ed25519, SLH-DSA-SHA2-128s, or ML-DSA-44 single-key accounts");
             }
             PublicKey signerPublicKey = signer.getPublicKey();
 
@@ -154,11 +157,11 @@ public class MultiKeyAccount extends Account {
         }
 
         // Sign with exactly `threshold` signers: aptos-core needs no more, and every extra
-        // signature costs transaction size (7856 bytes for SLH-DSA) and signing time. Prefer
-        // non-SLH-DSA signers (fast, 64-byte signatures), then lower key indices.
+        // signature costs transaction size (2420 bytes for ML-DSA-44, 7856 bytes for SLH-DSA)
+        // and signing time. Prefer smaller signatures (Ed25519 < ML-DSA-44 < SLH-DSA), then lower key indices.
         if (signersAndIndices.size() > threshold) {
             signersAndIndices.sort(Comparator
-                    .comparing((Object[] pair) -> pair[0] instanceof SlhDsaSha2128sAccount)
+                    .comparingInt((Object[] pair) -> estimatedSignatureSize((Account) pair[0]))
                     .thenComparingInt(pair -> (Integer) pair[1]));
             signersAndIndices = new ArrayList<>(signersAndIndices.subList(0, threshold));
         }
@@ -183,7 +186,18 @@ public class MultiKeyAccount extends Account {
     private static boolean isSupportedSigner(Account signer) {
         return signer instanceof Ed25519Account
                 || signer instanceof SingleKeyAccount
-                || signer instanceof SlhDsaSha2128sAccount;
+                || signer instanceof SlhDsaSha2128sAccount
+                || signer instanceof MlDsa44Account;
+    }
+
+    private static int estimatedSignatureSize(Account signer) {
+        if (signer instanceof SlhDsaSha2128sAccount) {
+            return SlhDsaSha2128sSignature.LENGTH;
+        }
+        if (signer instanceof MlDsa44Account) {
+            return MlDsa44Signature.LENGTH;
+        }
+        return Signature.LENGTH;
     }
 
     /**
