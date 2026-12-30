@@ -11,9 +11,9 @@
 A pure-Java SDK for building on the [Aptos](https://aptos.dev/) blockchain. Japtos has no
 runtime dependency on the JVM-only parts of the platform, so the same artifact runs on the
 server (Java 17+) and on **Android** (API 26+). It provides account management, Ed25519,
-post-quantum SLH-DSA-SHA2-128s, and multi-signature cryptography, BIP39/BIP44 hierarchical
-deterministic wallets, BCS serialization, a REST client, and gas-sponsored (fee payer)
-transactions.
+post-quantum SLH-DSA-SHA2-128s and ML-DSA-44, and multi-signature cryptography, BIP39/BIP44
+hierarchical deterministic wallets, BCS serialization, a REST client, and gas-sponsored
+(fee payer) transactions.
 
 > [!WARNING]
 > **Breaking changes in 2.0.0:**
@@ -78,7 +78,7 @@ badge above as the latest release.
 <dependency>
   <groupId>io.github.aptos-labs</groupId>
   <artifactId>japtos</artifactId>
-  <version>2.0.1</version>
+  <version>2.1.0</version>
 </dependency>
 ```
 
@@ -90,7 +90,7 @@ Kotlin DSL (`build.gradle.kts`):
 
 ```kotlin
 dependencies {
-    implementation("io.github.aptos-labs:japtos:2.0.1")
+    implementation("io.github.aptos-labs:japtos:2.1.0")
 }
 ```
 
@@ -98,7 +98,7 @@ Groovy DSL (`build.gradle`):
 
 ```groovy
 dependencies {
-    implementation 'io.github.aptos-labs:japtos:2.0.1'
+    implementation 'io.github.aptos-labs:japtos:2.1.0'
 }
 ```
 
@@ -138,7 +138,7 @@ android {
 }
 
 dependencies {
-    implementation("io.github.aptos-labs:japtos:2.0.1")
+    implementation("io.github.aptos-labs:japtos:2.1.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.2")
 }
 ```
@@ -325,6 +325,36 @@ Notes on SLH-DSA-SHA2-128s:
 - `signTransaction` uses the single-sender signing message; for fee-payer or multi-agent
   transactions, sign a `RawTransactionWithData` with `signTransactionWithAuthenticator`, as
   for any other account (see [Sponsored transactions](#sponsored-fee-payer-and-multi-agent-transactions)).
+
+Create a post-quantum ML-DSA-44 account (FIPS 204):
+
+```java
+import com.aptoslabs.japtos.account.Account;
+import com.aptoslabs.japtos.account.MlDsa44Account;
+import com.aptoslabs.japtos.core.crypto.MlDsa44PrivateKey;
+
+MlDsa44Account mlDsaAccount = MlDsa44Account.create();
+// Or via the scheme-aware factory:
+Account sameMlDsaScheme = Account.generate(Account.SigningScheme.ML_DSA_44);
+
+// Import from an AIP-80 private key string ("ml-dsa-44-priv-0x..."):
+MlDsa44PrivateKey mlDsaKey = MlDsa44PrivateKey.fromHex(mlDsaAccount.getPrivateKeyAIP80String(), true);
+MlDsa44Account importedMlDsa = MlDsa44Account.fromPrivateKey(mlDsaKey);
+
+// Zero the secret seed once the key is no longer needed:
+mlDsaKey.destroy();
+```
+
+Notes on ML-DSA-44:
+
+- Transactions from these accounts are only accepted once the on-chain feature flag
+  `ML_DSA_44_SIGNATURE` (133) is enabled on the target network.
+- Public keys are 1,312 bytes and signatures are 2,420 bytes (hedged FIPS 204 signing by default).
+- Supported via SingleKey accounts and as signers of a `MultiKeyAccount`.
+- Supports hardened BIP44 / SLIP-0010 mnemonic key derivation with BIP-39 English wordlist
+  and checksum validation (`MlDsa44Account.createFromDerivationPath` or
+  `Account.fromDerivationPath(path, mnemonic, Account.SigningScheme.ML_DSA_44)`
+  with 5-segment hardened paths `m/44'/637'/a'/c'/i'`).
 
 ### Hierarchical Deterministic Wallets
 
@@ -658,7 +688,7 @@ client.submitTransaction(signedTx);
 
 Multi-agent transactions work the same way with `RawTransactionWithData.multiAgent(rawTx,
 secondaryAddresses)` and `SignedTransaction.multiAgent(data, senderAuth, secondaryAuths)`.
-This works for every account type (Ed25519, SLH-DSA-SHA2-128s, MultiKey, ...).
+This works for every account type (Ed25519, SLH-DSA-SHA2-128s, ML-DSA-44, MultiKey, ...).
 
 ## Networks
 
@@ -695,8 +725,8 @@ Key types:
 
 | Category    | Classes                                                                 |
 | ----------- | ----------------------------------------------------------------------- |
-| Accounts    | `Account`, `Ed25519Account`, `SlhDsaSha2128sAccount`, `MultiEd25519Account`, `MultiKeyAccount` |
-| Crypto      | `Ed25519PrivateKey`, `Ed25519PublicKey`, `SlhDsaSha2128sPrivateKey`, `SlhDsaSha2128sPublicKey`, `SlhDsaSha2128sSignature`, `AnyPublicKey`, `AnySignature`, `KeylessPublicKey`, `Signature` |
+| Accounts    | `Account`, `Ed25519Account`, `SlhDsaSha2128sAccount`, `MlDsa44Account`, `MultiEd25519Account`, `MultiKeyAccount` |
+| Crypto      | `Ed25519PrivateKey`, `Ed25519PublicKey`, `SlhDsaSha2128sPrivateKey`, `SlhDsaSha2128sPublicKey`, `SlhDsaSha2128sSignature`, `MlDsa44PrivateKey`, `MlDsa44PublicKey`, `MlDsa44Signature`, `AnyPublicKey`, `AnySignature`, `KeylessPublicKey`, `Signature` |
 | Transactions| `RawTransaction`, `RawTransactionWithData`, `SignedTransaction`, `TransactionPayload`, `EntryFunctionPayload`, `FeePayerRawTransaction` |
 | Types       | `AccountAddress`, `ModuleId`, `Identifier`, `TypeTag`, `StructTag`, `TransactionArgument`, `MoveOption` |
 | Client      | `AptosClient`, `AptosConfig`                                            |

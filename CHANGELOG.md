@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-29
+
+### Added
+- FIPS 204 ML-DSA-44 post-quantum signature support (pure ML-DSA-44, empty context), built on the
+  existing BouncyCastle `bcprov-jdk18on:1.87` dependency with no new dependencies (JDK 17 and
+  Android compatible) (#41):
+  - `MlDsa44PrivateKey` (32-byte FIPS 204 seed `ξ`, hedged/randomized default signing via
+    `ParametersWithRandom` and CSPRNG, AIP-80 `ml-dsa-44-priv-`), `MlDsa44PublicKey` (1,312-byte
+    public key, AIP-80 `ml-dsa-44-pub-`, SingleKey authentication key derivation
+    `SHA3-256(BCS(AnyPublicKey) || 0x02)`), and `MlDsa44Signature` (2,420-byte signature, AIP-80
+    `ml-dsa-44-sig-`, and `MlDsa44Signature.getSimulationSignature()` all-zero simulation dummy
+    signature).
+  - BCS wire-format variants `AnyPublicKey.VARIANT_ML_DSA_44` (`6`) and
+    `AnySignature.VARIANT_ML_DSA_44` (`5`), with `SingleKeyAuthenticator` and
+    `MultiKeyAuthenticator` scheme matching and exact BCS size accounting (`1,315` bytes per
+    wrapped public key, `2,423` bytes per wrapped signature; up to 17 ML-DSA-44 signers fit within
+    the 64 KiB transaction size limit).
+  - `MlDsa44Account`, `Account.SigningScheme.ML_DSA_44`, scheme-aware `Account.generate` /
+    `Account.fromPrivateKey` / `Account.fromDerivationPath` overloads, and `MultiKeyAccount`
+    support for `MlDsa44Account` signers alongside Ed25519 and SLH-DSA-SHA2-128s.
+  - SLIP-0010 / BIP-44 hardened mnemonic key derivation (`Bip44Utils.ML_DSA_44_SEED` =
+    `"ML-DSA-44 seed"`, `Bip44Utils.deriveMlDsa44PrivateKey`,
+    `Bip44Utils.deriveMlDsa44PrivateKeyFromSeed`, `MlDsa44PrivateKey.SLIP_0010_SEED`,
+    `MlDsa44PrivateKey.fromDerivationPath`, `MlDsa44PrivateKey.fromDerivationPathInner`,
+    `MlDsa44Account.createFromDerivationPath`) with BIP-39 English wordlist and checksum
+    validation, returning the 32-byte derived key `k_d` directly as `ξ`.
+  - Shared `aptos-core` crypto and signed-transaction vector verification
+    (`ml_dsa_44_vectors.json` and `ml_dsa_44_signed_txn_vectors.json`: SingleKey sender,
+    fee-payer, and 2-of-2 MultiKey).
+
+### Changed
+- `MultiKeyAccount` extra-signer selection now prefers smaller signatures in size order
+  (`Ed25519 < ML-DSA-44 < SLH-DSA-SHA2-128s`), then lower key indices, when more than `threshold`
+  signers are supplied (#41).
+- Tightened strict AIP-80 parsing (shared across SLH-DSA-SHA2-128s and ML-DSA-44) to require exact
+  `<prefix>0x<hex>` with lowercase `0x` and no surrounding whitespace, and rejected leading zeros
+  on multi-digit BIP-44 / SLIP-0010 hardened path indices (#41).
+
+### Security
+- `MlDsa44PrivateKey` implements `javax.security.auth.Destroyable`: `destroy()` zeroes both the
+  stored 32-byte seed and BouncyCastle's internal `MLDSAPrivateKeyParameters` copy (synchronized
+  with secret readers to prevent TOCTOU races), `toString()` redacts the key, `equals` is
+  constant-time, `hashCode` is derived from the public key, and `sign` reflectively zeroes
+  BouncyCastle `MLDSASigner` secret-key copies (`k`, `s1`, `s2`, `t0`) after signing (#41).
+
 ## [2.0.1] - 2026-12-11
 
 ### Added
@@ -215,7 +260,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Account address and authentication key management
 - Basic cryptographic utilities
 
-[Unreleased]: https://github.com/aptos-labs/japtos/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/aptos-labs/japtos/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/aptos-labs/japtos/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/aptos-labs/japtos/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/aptos-labs/japtos/releases/tag/v2.0.0
 [1.2.0]: https://github.com/aptos-labs/japtos/compare/74d1077...bcff014
