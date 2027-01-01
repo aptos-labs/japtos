@@ -371,8 +371,10 @@ String derivationPath = "m/44'/637'/0'/0'/0'";
 Ed25519Account account = Account.fromDerivationPath(derivationPath, mnemonic);
 ```
 
-The phrase must be valid BIP-39 English (words and checksum). To recover a wallet that was created from an
-invalid phrase with version 2.1.0 or earlier, use `Ed25519Account.fromDerivationPathUnchecked(path, phrase)`.
+The phrase must have 12, 15, 18, 21 or 24 words of the BIP-39 English wordlist. For Ed25519, a wrong checksum is
+accepted: call `Bip39Utils.isValidMnemonic(phrase)` first to detect mistyped phrases. To recover a wallet that was
+created from any other text with version 2.1.0 or earlier, use
+`Ed25519Account.fromDerivationPathUnchecked(path, phrase)`.
 
 Generate a new mnemonic phrase from secure randomness:
 

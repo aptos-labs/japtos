@@ -61,7 +61,6 @@ class MnemonicTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon", // checksum
             "abandn abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about", // typo
             "abandon about", "not a phrase", ""})
     @DisplayName("Ed25519 derivation rejects invalid phrases")
@@ -69,6 +68,17 @@ class MnemonicTest {
         assertThrows(IllegalArgumentException.class, () -> Ed25519Account.fromDerivationPath(PATH, phrase));
         assertThrows(IllegalArgumentException.class, () -> Account.fromDerivationPath(PATH, phrase));
         assertThrows(IllegalArgumentException.class, () -> Bip44Utils.derivePrivateKey(PATH, phrase));
+    }
+
+    @Test
+    @DisplayName("Ed25519 derivation accepts a wrong checksum, with the same key as version 2.1.0")
+    void acceptsWrongChecksum() {
+        String phrase = "abandon ".repeat(11) + "abandon";
+        String key = "cc87f52613a6bb7f5affc75d4d7ef180ba28b82a398820c6474823d00ab307da";
+        assertFalse(Bip39Utils.isValidMnemonic(phrase));
+        assertEquals(key, Ed25519Account.fromDerivationPath(PATH, phrase).getPrivateKey().toHexString());
+        assertEquals(key, Account.fromDerivationPath(PATH, phrase).getPrivateKey().toHexString());
+        assertEquals(key, HexUtils.bytesToHex(Bip44Utils.derivePrivateKey(PATH, phrase)));
     }
 
     @ParameterizedTest

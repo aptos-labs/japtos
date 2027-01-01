@@ -164,8 +164,9 @@ public class Ed25519PrivateKey {
      * @param path     the BIP44 derivation path (e.g., "m/44'/637'/0'/0'/0'")
      * @param mnemonic the mnemonic seed phrase (12 or 24 words)
      * @return the derived Ed25519PrivateKey
-     * @throws IllegalArgumentException if the path format is invalid, or the mnemonic is not a valid BIP-39
-     *                                  English phrase (see {@link #fromDerivationPathUnchecked})
+     * @throws IllegalArgumentException if the path format is invalid, or the mnemonic has words that are not in
+     *                                  the BIP-39 English wordlist or a wrong length (see
+     *                                  {@link #fromDerivationPathUnchecked}). A wrong checksum is accepted
      * @throws RuntimeException         if key derivation fails
      * @see Bip44Utils#derivePrivateKey(String, String)
      * @see <a href="https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki">BIP-44</a>

@@ -271,13 +271,15 @@ public class Bip44Utils {
     /**
      * Derives an Ed25519 private key from a BIP-39 English mnemonic using BIP44 derivation.
      *
-     * <p>Validates the normalized mnemonic against the BIP-39 English wordlist and checksum, so that a
-     * mistyped phrase is reported instead of opening a different, empty wallet.</p>
+     * <p>The phrase must have 12, 15, 18, 21 or 24 words of the BIP-39 English wordlist. A wrong checksum is
+     * <strong>accepted</strong>, because wallets exist that were created from such phrases. Call
+     * {@link Bip39Utils#isValidMnemonic(String)} first to detect it: a phrase with a valid but wrong word, or
+     * with swapped words, silently gives a different wallet.</p>
      *
      * @param path     the BIP44 derivation path
      * @param mnemonic the BIP39 English mnemonic seed phrase
      * @return the derived private key bytes
-     * @throws IllegalArgumentException if the path is invalid or the mnemonic is not a valid BIP-39 English phrase
+     * @throws IllegalArgumentException if the path is invalid, or the mnemonic has unknown words or a wrong length
      * @throws RuntimeException         if key derivation fails
      * @see #derivePrivateKeyUnchecked(String, String)
      */
@@ -286,8 +288,9 @@ public class Bip44Utils {
             throw new IllegalArgumentException("Invalid derivation path: " + path);
         }
 
-        if (!Bip39Utils.isValidMnemonic(mnemonic)) {
-            throw new IllegalArgumentException("Invalid BIP-39 mnemonic phrase");
+        if (!Bip39Utils.isValidMnemonic(mnemonic, false)) {
+            throw new IllegalArgumentException(
+                    "Invalid BIP-39 mnemonic phrase: it must have 12, 15, 18, 21 or 24 words of the English wordlist");
         }
         byte[] seed = mnemonicToSeed(mnemonic);
         try {

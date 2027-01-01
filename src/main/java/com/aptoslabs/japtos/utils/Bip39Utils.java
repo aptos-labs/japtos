@@ -321,6 +321,14 @@ public class Bip39Utils {
      * @return {@code true} if {@code mnemonic} is a valid BIP-39 English mnemonic phrase
      */
     public static boolean isValidMnemonic(String mnemonic) {
+        return isValidMnemonic(mnemonic, true);
+    }
+
+    /**
+     * Validates the words and the length of a phrase as {@link #isValidMnemonic(String)} does, and its checksum
+     * only if {@code requireChecksum} is set.
+     */
+    static boolean isValidMnemonic(String mnemonic, boolean requireChecksum) {
         if (mnemonic == null) {
             return false;
         }
@@ -360,7 +368,7 @@ public class Bip39Utils {
             }
             hash = CryptoUtils.sha256(entropy);
             int expectedChecksum = (hash[0] & 0xFF) >>> (8 - checksumBits);
-            return providedChecksum == expectedChecksum;
+            return !requireChecksum || providedChecksum == expectedChecksum;
         } finally {
             Arrays.fill(entropy, (byte) 0);
             if (hash != null) {

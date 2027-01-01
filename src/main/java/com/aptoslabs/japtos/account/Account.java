@@ -217,8 +217,9 @@ public abstract class Account {
      * @param path     the BIP44 derivation path (e.g., "m/44'/637'/0'/0'/0'")
      * @param mnemonic the mnemonic seed phrase (12 or 24 words)
      * @return a new Ed25519Account derived from the path and mnemonic
-     * @throws IllegalArgumentException if the path format is invalid, or the mnemonic is not a valid BIP-39
-     *                                  English phrase (see {@link Ed25519Account#fromDerivationPathUnchecked})
+     * @throws IllegalArgumentException if the path format is invalid, or the mnemonic has words that are not in
+     *                                  the BIP-39 English wordlist or a wrong length (see
+     *                                  {@link Ed25519Account#fromDerivationPathUnchecked}). A wrong checksum is accepted
      * @throws RuntimeException         if key derivation fails
      * @see Ed25519Account
      * @see <a href="https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki">BIP-44</a>

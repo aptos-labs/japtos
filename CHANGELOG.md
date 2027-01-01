@@ -52,10 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     throws `IllegalArgumentException`.
   - `MultiEd25519Account.verifySignature` checks against all keys, not only the first.
 - **Breaking:** Ed25519 derivation (`Ed25519Account.fromDerivationPath`, `Account.fromDerivationPath`,
-  `Ed25519PrivateKey.fromDerivationPath`, `Bip44Utils.derivePrivateKey`) checks the words and checksum of the
-  phrase and throws `IllegalArgumentException` if it is not valid BIP-39 English. Previously a typing mistake
-  silently opened a different wallet. Keys derived from valid phrases do not change.
-  - **If your existing wallet was created from an invalid phrase**, recover it with the new
+  `Ed25519PrivateKey.fromDerivationPath`, `Bip44Utils.derivePrivateKey`) checks the words of the
+  phrase and throws `IllegalArgumentException` if they are not in the BIP-39 English wordlist, or if there are not
+  12, 15, 18, 21 or 24 of them. Previously any text was accepted. Keys derived from accepted phrases do not change.
+  - A wrong checksum is still accepted, so that existing wallets keep working. Use `Bip39Utils.isValidMnemonic` to
+    detect it.
+  - **If your existing wallet was created from any other text**, recover it with the new
     `Ed25519Account.fromDerivationPathUnchecked(path, phrase)` (also on `Ed25519PrivateKey`, and
     `Bip44Utils.derivePrivateKeyUnchecked`), which behaves exactly as before.
 - Phrases are converted to Unicode NFKD before use, as BIP-39 requires. Only `Bip44Utils.mnemonicToSeed` with
