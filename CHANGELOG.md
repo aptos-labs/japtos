@@ -9,12 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `Deserializer.assertFinished()`, which rejects unread trailing bytes.
+- AIP-80 strings for Ed25519 private keys: `Ed25519PrivateKey.fromHex` (and the accounts'
+  `fromPrivateKeyHex`) accept `ed25519-priv-0x…`. New `Ed25519PrivateKey.fromHex(String, boolean strict)`
+  and `toAIP80String()`.
+- `SingleKeyAccount.generateSingleKey()`.
 
 ### Changed
 - `RawTransaction` and `Transaction` throw `IllegalArgumentException` for a chain ID outside 0-255
   instead of truncating it to one byte when serializing.
 - `TypeTag.toString()` returns Move syntax (`vector<u8>`, `0x…::coin::Coin<…>`), so `StructTag.toString()`
   no longer prints Java object names for type arguments.
+- **Breaking — derived addresses change:** `KeylessPublicKey.authKey()` / `accountAddress()` and
+  `AnyPublicKey.authKey()` / `accountAddress()` now return the on-chain SingleKey value,
+  `sha3_256(BCS(AnyPublicKey) || 0x02)`, like the TypeScript SDK.
+  - For keyless keys the old value (scheme byte `0x00`) was not the address of any account the key can
+    control. **Do not send funds to an address obtained from the old methods.**
+  - `AnyPublicKey` holding an Ed25519 key returned the legacy Ed25519 address. Use
+    `getPublicKey().accountAddress()` if that is the one you need.
+  - `AnyPublicKey` holding a post-quantum key, and MultiKey addresses, are unchanged.
+- **Breaking:** `Account.generate(GenerateEd25519AccountArgs)`, `Ed25519Account.generate(…)` and
+  `Account.fromPrivateKey(CreateEd25519AccountFromPrivateKeyArgs)` throw `IllegalArgumentException` for
+  `legacy = false`. The flag was ignored and a legacy account with a different address was returned. Use
+  `SingleKeyAccount.generateSingleKey()` / `SingleKeyAccount.fromPrivateKey(…)`.
+- Ed25519 signing no longer recomputes the public key for every signature.
 
 ### Fixed
 - `Deserializer` rejects malformed BCS with an `IOException`: lengths beyond the remaining input

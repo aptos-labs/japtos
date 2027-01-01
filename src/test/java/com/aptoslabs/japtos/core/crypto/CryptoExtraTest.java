@@ -27,8 +27,10 @@ class CryptoExtraTest {
         assertArrayEquals(ed.toBytes(), any.toBytes());
         assertEquals(ed.toHexString(), any.toHexString());
         assertEquals(ed.toString(), any.toString());
-        assertEquals(ed.authKey(), any.authKey());
-        assertEquals(ed.accountAddress(), any.accountAddress());
+        // An AnyPublicKey belongs to the SingleKey scheme, not to the legacy Ed25519 one.
+        assertEquals(com.aptoslabs.japtos.account.SingleKeyAccount.authenticationKey(ed), any.authKey());
+        assertEquals(any.authKey().accountAddress(), any.accountAddress());
+        assertNotEquals(ed.accountAddress(), any.accountAddress());
 
         Serializer s = new Serializer();
         any.serialize(s);

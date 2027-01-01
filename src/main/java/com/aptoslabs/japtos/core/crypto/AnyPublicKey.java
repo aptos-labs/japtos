@@ -27,6 +27,8 @@ public class AnyPublicKey implements PublicKey, Serializable {
     public static final int VARIANT_SLH_DSA_SHA2_128S = 5;
     public static final int VARIANT_ML_DSA_44 = 6;
     
+    private static final byte SINGLE_KEY_SCHEME = 2;
+
     private final PublicKey publicKey;
     private final int variant;
     
@@ -133,14 +135,20 @@ public class AnyPublicKey implements PublicKey, Serializable {
         return publicKey.toString();
     }
     
+    /**
+     * Returns the SingleKey authentication key, {@code sha3_256(BCS(AnyPublicKey) || 0x02)}.
+     *
+     * <p>For an Ed25519 key this differs from {@link Ed25519PublicKey#authKey()}, which is the legacy
+     * Ed25519 scheme; use {@code getPublicKey().authKey()} for that.</p>
+     */
     @Override
     public AuthenticationKey authKey() {
-        return publicKey.authKey();
+        return AuthenticationKey.fromSchemeAndBytes(SINGLE_KEY_SCHEME, bcsToBytes());
     }
     
     @Override
     public AccountAddress accountAddress() {
-        return publicKey.accountAddress();
+        return authKey().accountAddress();
     }
     
     public PublicKey getPublicKey() {

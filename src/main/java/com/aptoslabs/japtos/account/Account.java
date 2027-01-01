@@ -140,6 +140,10 @@ public abstract class Account {
      * @see Ed25519Account
      */
     public static Ed25519Account fromPrivateKey(CreateEd25519AccountFromPrivateKeyArgs args) {
+        if (!args.legacy) {
+            throw new IllegalArgumentException("Ed25519Account is always a legacy account; use"
+                    + " SingleKeyAccount.fromPrivateKey or CreateAccountFromPrivateKeyArgs for legacy = false");
+        }
         return new Ed25519Account(args.privateKey, args.address);
     }
 
@@ -440,8 +444,9 @@ public abstract class Account {
      * specification and legacy authentication key generation.</p>
      *
      * <p>If no address is provided, it will be derived from the private key.
-     * The legacy flag determines whether to use legacy Ed25519 authentication
-     * key derivation (default: true).</p>
+     * The legacy flag must be true (the default): an Ed25519Account always uses the legacy Ed25519
+     * scheme. For a SingleKey account use {@link SingleKeyAccount} or
+     * {@link CreateAccountFromPrivateKeyArgs}.</p>
      *
      * @see Ed25519Account
      * @see Ed25519PrivateKey
@@ -510,8 +515,8 @@ public abstract class Account {
      * legacy flag which determines the authentication key derivation method.</p>
      *
      * <p>When legacy is true (default), the account uses the traditional
-     * Ed25519 authentication key derivation. When false, it uses the newer
-     * single-key authentication scheme.</p>
+     * Ed25519 authentication key derivation. An Ed25519Account cannot use the newer
+     * single-key scheme, so false is rejected: use {@link SingleKeyAccount#generateSingleKey()}.</p>
      *
      * @see Ed25519Account#generate(GenerateEd25519AccountArgs)
      */

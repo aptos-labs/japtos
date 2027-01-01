@@ -58,13 +58,21 @@ public class Ed25519PrivateKey {
      * The required length of an Ed25519 private key in bytes.
      */
     public static final int LENGTH = 32;
+    /**
+     * AIP-80 prefix of Ed25519 private key strings.
+     */
+    public static final String AIP80_PREFIX = "ed25519-priv-";
+
     private final byte[] key;
+    // BouncyCastle computes the public key on first use and caches it here; signing needs it every time.
+    private final Ed25519PrivateKeyParameters parameters;
 
     private Ed25519PrivateKey(byte[] key) {
         if (key.length != LENGTH) {
             throw new IllegalArgumentException("Ed25519 private key must be exactly " + LENGTH + " bytes");
         }
         this.key = Arrays.copyOf(key, key.length);
+        this.parameters = new Ed25519PrivateKeyParameters(this.key, 0);
     }
 
     /**
@@ -85,21 +93,33 @@ public class Ed25519PrivateKey {
     /**
      * Creates an Ed25519PrivateKey from a hexadecimal string.
      *
-     * <p>The hex string can optionally start with '0x' prefix, which will be
-     * automatically stripped. The hex string must represent exactly 32 bytes
-     * (64 hex characters after prefix removal).</p>
+     * <p>Accepts raw hex (with an optional {@code 0x}) or the AIP-80 form
+     * {@code ed25519-priv-0x<hex>}. The hex must represent exactly 32 bytes.</p>
      *
      * @param hex the hexadecimal representation of the private key
      * @return a new Ed25519PrivateKey instance
-     * @throws IllegalArgumentException if the hex string doesn't represent 32 bytes
-     * @throws NumberFormatException    if the string contains invalid hex characters
+     * @throws IllegalArgumentException if the string is not valid hex, doesn't represent 32 bytes, or
+     *                                  carries the AIP-80 prefix of another key type
      */
     public static Ed25519PrivateKey fromHex(String hex) {
-        if (hex.startsWith("0x")) {
-            hex = hex.substring(2);
+        return fromHex(hex, false);
+    }
+
+    /**
+     * Creates an Ed25519PrivateKey from a hexadecimal or AIP-80 string.
+     *
+     * @param hex    the private key string
+     * @param strict if {@code true}, requires the AIP-80 form {@code ed25519-priv-0x<hex>}
+     * @return a new Ed25519PrivateKey instance
+     * @throws IllegalArgumentException if the string is invalid
+     */
+    public static Ed25519PrivateKey fromHex(String hex, boolean strict) {
+        byte[] bytes = Aip80.parse(hex, AIP80_PREFIX, strict, "PrivateKey", "private key");
+        try {
+            return fromBytes(bytes);
+        } finally {
+            Arrays.fill(bytes, (byte) 0);
         }
-        byte[] bytes = HexUtils.hexToBytes(hex);
-        return fromBytes(bytes);
     }
 
     /**
@@ -179,6 +199,15 @@ public class Ed25519PrivateKey {
     }
 
     /**
+     * Returns the private key as an AIP-80 string, {@code ed25519-priv-0x<hex>}.
+     *
+     * @return the AIP-80 form of the private key
+     */
+    public String toAIP80String() {
+        return Aip80.format(AIP80_PREFIX, key);
+    }
+
+    /**
      * Returns a redacted description of this key.
      *
      * <p>The key material is deliberately not included so that it cannot leak through
@@ -203,8 +232,7 @@ public class Ed25519PrivateKey {
      * @see Ed25519PublicKey
      */
     public Ed25519PublicKey publicKey() {
-        Ed25519PrivateKeyParameters privateKeyParams = new Ed25519PrivateKeyParameters(key, 0);
-        Ed25519PublicKeyParameters publicKeyParams = privateKeyParams.generatePublicKey();
+        Ed25519PublicKeyParameters publicKeyParams = parameters.generatePublicKey();
         return Ed25519PublicKey.fromBytes(publicKeyParams.getEncoded());
     }
 
@@ -221,9 +249,8 @@ public class Ed25519PrivateKey {
      * @see Ed25519PublicKey#verifySignature(byte[], Signature)
      */
     public Signature sign(byte[] message) {
-        Ed25519PrivateKeyParameters privateKeyParams = new Ed25519PrivateKeyParameters(key, 0);
         Ed25519Signer signer = new Ed25519Signer();
-        signer.init(true, privateKeyParams);
+        signer.init(true, parameters);
         signer.update(message, 0, message.length);
         byte[] signatureBytes = signer.generateSignature();
         return Signature.fromBytes(signatureBytes);

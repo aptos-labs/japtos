@@ -62,6 +62,15 @@ public class SingleKeyAccount extends Account {
     }
 
     /**
+     * Generate a SingleKeyAccount with a new random Ed25519 private key.
+     *
+     * @return a new SingleKeyAccount instance
+     */
+    public static SingleKeyAccount generateSingleKey() {
+        return new SingleKeyAccount(Ed25519PrivateKey.generate(), null);
+    }
+
+    /**
      * Create a SingleKeyAccount from a private key
      *
      * @param privateKey the Ed25519 private key

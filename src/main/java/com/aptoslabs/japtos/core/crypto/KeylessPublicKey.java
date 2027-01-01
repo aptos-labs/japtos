@@ -127,17 +127,8 @@ public class KeylessPublicKey implements PublicKey {
     
     @Override
     public AuthenticationKey authKey() {
-        // For keyless keys used in MultiKey, the auth key is derived from the MultiKey structure
-        // This method creates a SingleKey auth key for standalone keyless accounts
-        try {
-            Serializer serializer = new Serializer();
-            serializer.serializeU32AsUleb128(3); // Keyless variant = 3
-            serializer.serializeFixedBytes(toBytes());
-            return AuthenticationKey.fromSchemeAndBytes((byte) 0, serializer.toByteArray());
-        } catch (Exception e) {
-            Logger.error("Failed to derive auth key for KeylessPublicKey", e);
-            throw new RuntimeException("Failed to derive auth key", e);
-        }
+        // Standalone keyless accounts use the SingleKey scheme: sha3_256(BCS(AnyPublicKey) || 0x02).
+        return new AnyPublicKey(this).authKey();
     }
     
     @Override

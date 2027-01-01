@@ -34,6 +34,10 @@ public class Ed25519Account extends Account {
      * Generate a new Ed25519 account with specific parameters
      */
     public static Ed25519Account generate(GenerateEd25519AccountArgs args) {
+        if (!args.legacy) {
+            throw new IllegalArgumentException(
+                    "Ed25519Account is always a legacy account; use SingleKeyAccount.generateSingleKey() for legacy = false");
+        }
         Ed25519PrivateKey privateKey = Ed25519PrivateKey.generate();
         return new Ed25519Account(privateKey, null);
     }
