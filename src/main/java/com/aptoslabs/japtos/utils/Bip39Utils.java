@@ -1,6 +1,8 @@
 package com.aptoslabs.japtos.utils;
 
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -220,6 +222,65 @@ public class Bip39Utils {
     };
 
     /**
+     * Generates a new 12-word BIP-39 English mnemonic with 128 bits of {@link SecureRandom} entropy.
+     *
+     * @return the mnemonic phrase
+     */
+    public static String generateMnemonic() {
+        return generateMnemonic(128);
+    }
+
+    /**
+     * Generates a new BIP-39 English mnemonic from {@link SecureRandom} entropy.
+     *
+     * @param strengthBits the entropy size: 128, 160, 192, 224 or 256 bits, for 12, 15, 18, 21 or 24 words
+     * @return the mnemonic phrase
+     * @throws IllegalArgumentException if {@code strengthBits} is any other value
+     */
+    public static String generateMnemonic(int strengthBits) {
+        if (strengthBits < 128 || strengthBits > 256 || strengthBits % 32 != 0) {
+            throw new IllegalArgumentException(
+                    "Mnemonic strength must be 128, 160, 192, 224 or 256 bits, got: " + strengthBits);
+        }
+        byte[] entropy = new byte[strengthBits / 8];
+        try {
+            new SecureRandom().nextBytes(entropy);
+            return entropyToMnemonic(entropy);
+        } finally {
+            Arrays.fill(entropy, (byte) 0);
+        }
+    }
+
+    /**
+     * Encodes entropy as a BIP-39 English mnemonic.
+     *
+     * @param entropy 16, 20, 24, 28 or 32 bytes from a cryptographically secure random source
+     * @return the mnemonic phrase (12, 15, 18, 21 or 24 words)
+     * @throws IllegalArgumentException if the entropy has any other length
+     * @see #generateMnemonic()
+     */
+    public static String entropyToMnemonic(byte[] entropy) {
+        if (entropy.length < 16 || entropy.length > 32 || (entropy.length % 4) != 0) {
+            throw new IllegalArgumentException("Invalid entropy length: " + entropy.length);
+        }
+        String bits = bytesToBinary(entropy) + deriveChecksumBits(entropy);
+        StringBuilder mnemonic = new StringBuilder();
+        for (int i = 0; i < bits.length(); i += 11) {
+            if (i > 0) mnemonic.append(' ');
+            mnemonic.append(WORDLIST[Integer.parseInt(bits.substring(i, i + 11), 2)]);
+        }
+        return mnemonic.toString();
+    }
+
+    /**
+     * Normalizes a phrase as BIP-39 does (NFKD), then trims it, collapses whitespace and lowercases it.
+     */
+    static String normalizeMnemonic(String mnemonic) {
+        return Normalizer.normalize(mnemonic, Normalizer.Form.NFKD)
+                .trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
+    /**
      * Converts an arbitrary input string to a BIP39 mnemonic as follows:
      * - Convert the input to UTF-8 bytes, then to hex, and slice to first 32 hex chars (16 bytes)
      * - Apply BIP39 entropy→mnemonic algorithm using the English wordlist
@@ -227,7 +288,14 @@ public class Bip39Utils {
      * This mirrors the JS logic:
      * const entropyHex = Buffer.from(input).toString('hex').slice(0, 32);
      * entropyToMnemonic(entropyHex)
+     *
+     * @deprecated This is not BIP-39 for hex input, and it is unsafe for new wallets: only the first 16
+     * characters of the text are used. For a UUID string that leaves about 52 random bits, and two inputs
+     * with the same first 16 characters give the same wallet. The output will not change, so existing wallets
+     * can still be recovered. Use {@link #generateMnemonic()} for new wallets, or
+     * {@link #entropyToMnemonic(byte[])} if you have real entropy bytes.
      */
+    @Deprecated
     public static String entropyToMnemonic(String entropyInput) {
         // Convert input string to UTF-8 bytes → hex, keep first 16 bytes (32 hex chars)
         String hex = bytesToHex(entropyInput.getBytes(StandardCharsets.UTF_8));
@@ -238,35 +306,15 @@ public class Bip39Utils {
             entropyHex += "0";
         }
 
-        byte[] entropy = hexToBytes(entropyHex);
-
-        // Validate entropy length as per BIP-39
-        if (entropy.length < 16 || entropy.length > 32 || (entropy.length % 4) != 0) {
-            throw new IllegalArgumentException("Invalid entropy length: " + entropy.length);
-        }
-
-        // ENT and CS
-        String entropyBits = bytesToBinary(entropy);
-        String checksumBits = deriveChecksumBits(entropy);
-        String bits = entropyBits + checksumBits;
-
-        int numWords = bits.length() / 11;
-        StringBuilder mnemonicBuilder = new StringBuilder();
-        for (int i = 0; i < numWords; i++) {
-            String chunk = bits.substring(i * 11, (i + 1) * 11);
-            int index = Integer.parseInt(chunk, 2);
-            if (i > 0) mnemonicBuilder.append(' ');
-            mnemonicBuilder.append(WORDLIST[index]);
-        }
-        return mnemonicBuilder.toString();
+        return entropyToMnemonic(hexToBytes(entropyHex));
     }
 
     /**
      * Validates a BIP-39 English mnemonic phrase against the 2048-word English wordlist
      * and its embedded SHA-256 checksum.
      *
-     * <p>Leading/trailing whitespace is trimmed, runs of whitespace are collapsed, and
-     * words are lowercased before validation. Accepts standard 12-, 15-, 18-, 21-, and
+     * <p>The phrase is converted to Unicode NFKD, leading/trailing whitespace is trimmed, runs of
+     * whitespace are collapsed, and words are lowercased before validation. Accepts standard 12-, 15-, 18-, 21-, and
      * 24-word phrases.</p>
      *
      * @param mnemonic the mnemonic phrase to validate
@@ -276,7 +324,7 @@ public class Bip39Utils {
         if (mnemonic == null) {
             return false;
         }
-        String normalized = mnemonic.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        String normalized = normalizeMnemonic(mnemonic);
         if (normalized.isEmpty()) {
             return false;
         }

@@ -236,19 +236,19 @@ public class Bip44Utils {
     /**
      * Converts a mnemonic seed phrase to a seed byte array using PBKDF2.
      *
-     * <p>This method normalizes the mnemonic by trimming whitespace, converting
-     * to lowercase, and removing extra spaces between words.</p>
+     * <p>This method normalizes the mnemonic by converting it to Unicode NFKD, trimming
+     * whitespace, converting to lowercase, and removing extra spaces between words. It does not
+     * check the words or the checksum: see {@link Bip39Utils#isValidMnemonic(String)}.</p>
      *
      * @param mnemonic the mnemonic seed phrase
      * @return the seed bytes derived from the mnemonic
      * @throws RuntimeException if PBKDF2 generation fails
      */
     public static byte[] mnemonicToSeed(String mnemonic) {
-        // Normalize the mnemonic
-        String normalizedMnemonic = mnemonic.trim()
-                .replaceAll("\\s+", " ")
-                .toLowerCase(Locale.ROOT);
+        return normalizedMnemonicToSeed(Bip39Utils.normalizeMnemonic(mnemonic));
+    }
 
+    private static byte[] normalizedMnemonicToSeed(String normalizedMnemonic) {
         try {
             // Use PBKDF2 with HMAC-SHA512 (standard BIP39 approach)
             String passphrase = ""; // Empty passphrase for simplicity
@@ -269,27 +269,77 @@ public class Bip44Utils {
     }
 
     /**
-     * Derives a child private key from a parent key using BIP44 derivation.
+     * Derives an Ed25519 private key from a BIP-39 English mnemonic using BIP44 derivation.
+     *
+     * <p>Validates the normalized mnemonic against the BIP-39 English wordlist and checksum, so that a
+     * mistyped phrase is reported instead of opening a different, empty wallet.</p>
      *
      * @param path     the BIP44 derivation path
-     * @param mnemonic the mnemonic seed phrase
+     * @param mnemonic the BIP39 English mnemonic seed phrase
      * @return the derived private key bytes
-     * @throws IllegalArgumentException if the path is invalid
+     * @throws IllegalArgumentException if the path is invalid or the mnemonic is not a valid BIP-39 English phrase
      * @throws RuntimeException         if key derivation fails
+     * @see #derivePrivateKeyUnchecked(String, String)
      */
     public static byte[] derivePrivateKey(String path, String mnemonic) {
         if (!isValidHardenedPath(path)) {
             throw new IllegalArgumentException("Invalid derivation path: " + path);
         }
 
-        List<Integer> pathComponents = parsePath(path);
+        if (!Bip39Utils.isValidMnemonic(mnemonic)) {
+            throw new IllegalArgumentException("Invalid BIP-39 mnemonic phrase");
+        }
         byte[] seed = mnemonicToSeed(mnemonic);
-        DerivedKeys currentKeys;
         try {
-            currentKeys = deriveKey(ED25519_SEED.getBytes(StandardCharsets.UTF_8), seed);
+            return derivePrivateKeyFromSeed(path, seed);
         } finally {
             Arrays.fill(seed, (byte) 0);
         }
+    }
+
+    /**
+     * Derives an Ed25519 private key from any text, exactly as {@link #derivePrivateKey(String, String)} did
+     * up to version 2.1.0.
+     *
+     * <p><strong>Only for recovering a wallet that was created from an invalid phrase.</strong> The words and
+     * checksum are not checked, so a typing mistake silently gives a different wallet. The phrase is trimmed,
+     * lowercased and its whitespace collapsed, but not converted to Unicode NFKD.</p>
+     *
+     * @param path     the BIP44 derivation path
+     * @param mnemonic the phrase the wallet was created with
+     * @return the derived private key bytes
+     * @throws IllegalArgumentException if the path is invalid
+     */
+    public static byte[] derivePrivateKeyUnchecked(String path, String mnemonic) {
+        if (!isValidHardenedPath(path)) {
+            throw new IllegalArgumentException("Invalid derivation path: " + path);
+        }
+        byte[] seed = normalizedMnemonicToSeed(
+                mnemonic.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT));
+        try {
+            return derivePrivateKeyFromSeed(path, seed);
+        } finally {
+            Arrays.fill(seed, (byte) 0);
+        }
+    }
+
+    /**
+     * Seed-based variant of {@link #derivePrivateKey(String, String)}, for example for a phrase in another
+     * BIP-39 language: pass the result of {@link #mnemonicToSeed(String)}.
+     *
+     * @param path a fully-hardened derivation path
+     * @param seed the raw master seed bytes
+     * @return the derived private key bytes
+     */
+    public static byte[] derivePrivateKeyFromSeed(String path, byte[] seed) {
+        if (!isValidGenericHardenedPath(path)) {
+            throw new IllegalArgumentException("Invalid derivation path " + path);
+        }
+        if (seed == null || seed.length == 0) {
+            throw new IllegalArgumentException("Seed cannot be null or empty");
+        }
+        List<Integer> pathComponents = parsePath(path);
+        DerivedKeys currentKeys = deriveKey(ED25519_SEED.getBytes(StandardCharsets.UTF_8), seed);
         for (int component : pathComponents) {
             DerivedKeys next;
             try {

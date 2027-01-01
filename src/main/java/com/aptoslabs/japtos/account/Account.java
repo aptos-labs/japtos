@@ -217,7 +217,8 @@ public abstract class Account {
      * @param path     the BIP44 derivation path (e.g., "m/44'/637'/0'/0'/0'")
      * @param mnemonic the mnemonic seed phrase (12 or 24 words)
      * @return a new Ed25519Account derived from the path and mnemonic
-     * @throws IllegalArgumentException if the path format is invalid
+     * @throws IllegalArgumentException if the path format is invalid, or the mnemonic is not a valid BIP-39
+     *                                  English phrase (see {@link Ed25519Account#fromDerivationPathUnchecked})
      * @throws RuntimeException         if key derivation fails
      * @see Ed25519Account
      * @see <a href="https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki">BIP-44</a>
@@ -230,15 +231,14 @@ public abstract class Account {
     /**
      * Creates an account from a derivation path and mnemonic for the specified signing scheme.
      *
-     * <p>For {@link SigningScheme#SLH_DSA_SHA2_128S} and {@link SigningScheme#ML_DSA_44}, the
-     * normalized mnemonic is validated against the BIP-39 English wordlist and checksum.</p>
+     * <p>The normalized mnemonic is validated against the BIP-39 English wordlist and checksum.</p>
      *
      * @param path     the hardened derivation path (e.g., {@code m/44'/637'/0'/0'/0'})
      * @param mnemonic the BIP39 mnemonic seed phrase
      * @param scheme   the signing scheme ({@link SigningScheme#ED25519}, {@link SigningScheme#SLH_DSA_SHA2_128S}, or {@link SigningScheme#ML_DSA_44})
      * @return a new Account derived from the path and mnemonic
      * @throws IllegalArgumentException if the scheme is null/unsupported, the path is invalid,
-     *                                  or (for SLH-DSA-SHA2-128s / ML-DSA-44) the mnemonic fails BIP-39 validation
+     *                                  or the mnemonic fails BIP-39 validation
      */
     public static Account fromDerivationPath(String path, String mnemonic, SigningScheme scheme) {
         if (scheme == null) {

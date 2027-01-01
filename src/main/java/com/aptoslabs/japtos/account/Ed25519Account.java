@@ -74,13 +74,29 @@ public class Ed25519Account extends Account {
      * @param path     the BIP44 derivation path (e.g., "m/44'/637'/0'/0'/0'")
      * @param mnemonic the mnemonic seed phrase (12 or 24 words)
      * @return a new Ed25519Account derived from the path and mnemonic
-     * @throws IllegalArgumentException if the path format is invalid
+     * @throws IllegalArgumentException if the path format is invalid, or the mnemonic is not a valid BIP-39
+     *                                  English phrase (see {@link #fromDerivationPathUnchecked})
      * @throws RuntimeException         if key derivation fails
      * @see Ed25519PrivateKey#fromDerivationPath(String, String)
      */
     public static Ed25519Account fromDerivationPath(String path, String mnemonic) {
         Ed25519PrivateKey privateKey = Ed25519PrivateKey.fromDerivationPath(path, mnemonic);
         return new Ed25519Account(privateKey, null);
+    }
+
+    /**
+     * Derives an account without checking the phrase, as {@link #fromDerivationPath} did up to version 2.1.0.
+     *
+     * <p><strong>Only for recovering a wallet that was created from an invalid phrase.</strong> A typing
+     * mistake silently gives a different account.</p>
+     *
+     * @param path     the BIP44 derivation path
+     * @param mnemonic the phrase the wallet was created with
+     * @return the derived account
+     * @throws IllegalArgumentException if the path format is invalid
+     */
+    public static Ed25519Account fromDerivationPathUnchecked(String path, String mnemonic) {
+        return new Ed25519Account(Ed25519PrivateKey.fromDerivationPathUnchecked(path, mnemonic), null);
     }
 
     @Override

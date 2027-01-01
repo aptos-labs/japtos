@@ -164,7 +164,8 @@ public class Ed25519PrivateKey {
      * @param path     the BIP44 derivation path (e.g., "m/44'/637'/0'/0'/0'")
      * @param mnemonic the mnemonic seed phrase (12 or 24 words)
      * @return the derived Ed25519PrivateKey
-     * @throws IllegalArgumentException if the path format is invalid
+     * @throws IllegalArgumentException if the path format is invalid, or the mnemonic is not a valid BIP-39
+     *                                  English phrase (see {@link #fromDerivationPathUnchecked})
      * @throws RuntimeException         if key derivation fails
      * @see Bip44Utils#derivePrivateKey(String, String)
      * @see <a href="https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki">BIP-44</a>
@@ -172,6 +173,21 @@ public class Ed25519PrivateKey {
     public static Ed25519PrivateKey fromDerivationPath(String path, String mnemonic) {
         byte[] derivedKey = Bip44Utils.derivePrivateKey(path, mnemonic);
         return fromBytes(derivedKey);
+    }
+
+    /**
+     * Derives a private key without checking the phrase, as {@link #fromDerivationPath} did up to version 2.1.0.
+     *
+     * <p><strong>Only for recovering a wallet that was created from an invalid phrase.</strong></p>
+     *
+     * @param path     the BIP44 derivation path
+     * @param mnemonic the phrase the wallet was created with
+     * @return the derived Ed25519PrivateKey
+     * @throws IllegalArgumentException if the path format is invalid
+     * @see Bip44Utils#derivePrivateKeyUnchecked(String, String)
+     */
+    public static Ed25519PrivateKey fromDerivationPathUnchecked(String path, String mnemonic) {
+        return fromBytes(Bip44Utils.derivePrivateKeyUnchecked(path, mnemonic));
     }
 
     /**

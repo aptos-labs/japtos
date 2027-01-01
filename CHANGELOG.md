@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fromPrivateKeyHex`) accept `ed25519-priv-0x…`. New `Ed25519PrivateKey.fromHex(String, boolean strict)`
   and `toAIP80String()`.
 - `SingleKeyAccount.generateSingleKey()`.
+- `Bip39Utils.generateMnemonic()` (12 words) and `generateMnemonic(int strengthBits)` from `SecureRandom`, and
+  `Bip39Utils.entropyToMnemonic(byte[])`, which follows BIP-39.
+- `Bip44Utils.derivePrivateKeyFromSeed(path, seed)`, for example for BIP-39 phrases in other languages.
 
 ### Changed
 - `RawTransaction` and `Transaction` throw `IllegalArgumentException` for a chain ID outside 0-255
@@ -42,9 +45,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `serialize` adds a length prefix. More than 32 keys, or a bitmap that does not match the signatures,
     throws `IllegalArgumentException`.
   - `MultiEd25519Account.verifySignature` checks against all keys, not only the first.
+- **Breaking:** Ed25519 derivation (`Ed25519Account.fromDerivationPath`, `Account.fromDerivationPath`,
+  `Ed25519PrivateKey.fromDerivationPath`, `Bip44Utils.derivePrivateKey`) checks the words and checksum of the
+  phrase and throws `IllegalArgumentException` if it is not valid BIP-39 English. Previously a typing mistake
+  silently opened a different wallet. Keys derived from valid phrases do not change.
+  - **If your existing wallet was created from an invalid phrase**, recover it with the new
+    `Ed25519Account.fromDerivationPathUnchecked(path, phrase)` (also on `Ed25519PrivateKey`, and
+    `Bip44Utils.derivePrivateKeyUnchecked`), which behaves exactly as before.
+- Phrases are converted to Unicode NFKD before use, as BIP-39 requires. Only `Bip44Utils.mnemonicToSeed` with
+  non-ASCII text gives a different result.
 
 ### Deprecated
 - `MultiEd25519Account.getPublicKey()` returns only the first key. Use `getMultiEd25519PublicKey()`.
+- `Bip39Utils.entropyToMnemonic(String)`. It uses only the first 16 characters of its input: a UUID, as the
+  README recommended, gave a wallet with about 52 random bits instead of 128. The output is unchanged so that
+  existing wallets can be recovered, but **consider moving funds out of wallets created this way**. Use
+  `generateMnemonic()` or `entropyToMnemonic(byte[])`.
 
 ### Fixed
 - `Deserializer` rejects malformed BCS with an `IOException`: lengths beyond the remaining input

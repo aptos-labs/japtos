@@ -369,15 +369,22 @@ String derivationPath = "m/44'/637'/0'/0'/0'";
 Ed25519Account account = Account.fromDerivationPath(derivationPath, mnemonic);
 ```
 
-Convert entropy (such as a UUID) into a mnemonic phrase:
+The phrase must be valid BIP-39 English (words and checksum). To recover a wallet that was created from an
+invalid phrase with version 2.1.0 or earlier, use `Ed25519Account.fromDerivationPathUnchecked(path, phrase)`.
+
+Generate a new mnemonic phrase from secure randomness:
 
 ```java
 import com.aptoslabs.japtos.utils.Bip39Utils;
 
-String entropy = "9b4c9e83-a06e-4704-bc5f-b6a55d0dbb89";
-String mnemonic = Bip39Utils.entropyToMnemonic(entropy);
-// "defense balance boat index fatal book remain champion cushion city escape huge"
+String twelveWords = Bip39Utils.generateMnemonic();
+String twentyFourWords = Bip39Utils.generateMnemonic(256);
 ```
+
+`Bip39Utils.entropyToMnemonic(byte[])` encodes your own entropy (16 to 32 random bytes). Do not use the
+deprecated `entropyToMnemonic(String)` for new wallets, in particular not with a UUID: it uses only the first 16
+characters of the text, which is about 52 random bits. Its output is unchanged, so wallets made with it can still
+be recovered; consider moving their funds to a new wallet.
 
 ### Multi-Signature and Multi-Key Accounts
 
