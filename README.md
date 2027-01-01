@@ -145,9 +145,11 @@ dependencies {
 
 ### 2. BouncyCastle on Android
 
-Android ships its own stripped-down copy of BouncyCastle. To avoid clashes with the bundled
-provider, register the full `jdk18on` provider explicitly before performing cryptographic
-operations and let it take precedence:
+Japtos works without any provider setup: it uses the BouncyCastle `jdk18on` classes directly where
+Android lacks an algorithm, and never changes the registered security providers itself.
+
+If your own code needs algorithms from the full provider, note that Android ships its own stripped-down
+copy of BouncyCastle under the same name. Register the full one explicitly and let it take precedence:
 
 ```java
 import org.bouncycastle.jce.provider.BouncyCastleProvider;

@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Bip44Utils.derivePrivateKeyUnchecked`), which behaves exactly as before.
 - Phrases are converted to Unicode NFKD before use, as BIP-39 requires. Only `Bip44Utils.mnemonicToSeed` with
   non-ASCII text gives a different result.
+- The SDK no longer puts BouncyCastle (or SpongyCastle) first in the JVM-wide list of security providers, which
+  changed the cryptography of the whole application on first use. SHA3-256 comes from the platform, or directly
+  from the BouncyCastle classes if the platform has none (older Android versions). An application that relied on
+  the SDK to register the `BC` provider must do so itself.
 
 ### Deprecated
 - `MultiEd25519Account.getPublicKey()` returns only the first key. Use `getMultiEd25519PublicKey()`.
@@ -61,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README recommended, gave a wallet with about 52 random bits instead of 128. The output is unchanged so that
   existing wallets can be recovered, but **consider moving funds out of wallets created this way**. Use
   `generateMnemonic()` or `entropyToMnemonic(byte[])`.
+- `CryptoUtils.ensureCryptoProvider()`, which now does nothing.
 
 ### Fixed
 - `Deserializer` rejects malformed BCS with an `IOException`: lengths beyond the remaining input
