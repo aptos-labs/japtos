@@ -32,6 +32,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `legacy = false`. The flag was ignored and a legacy account with a different address was returned. Use
   `SingleKeyAccount.generateSingleKey()` / `SingleKeyAccount.fromPrivateKey(…)`.
 - Ed25519 signing no longer recomputes the public key for every signature.
+- **Breaking:** MultiEd25519 now follows the chain's format and limits.
+  - `MultiEd25519Account.sign` / `signTransaction` return a `MultiEd25519Signature` by all signers instead
+    of the first signer's 64-byte signature.
+  - `MultiEd25519Account.fromPrivateKeys` keeps the first `threshold` private keys as signers, so
+    `getPrivateKeys()` and `getSignerIndices()` have `threshold` entries. `from` requires exactly
+    `threshold` different signers.
+  - `MultiEd25519PublicKey` / `MultiEd25519Signature`: `toBytes()` is the raw key or signature and
+    `serialize` adds a length prefix. More than 32 keys, or a bitmap that does not match the signatures,
+    throws `IllegalArgumentException`.
+  - `MultiEd25519Account.verifySignature` checks against all keys, not only the first.
+
+### Deprecated
+- `MultiEd25519Account.getPublicKey()` returns only the first key. Use `getMultiEd25519PublicKey()`.
 
 ### Fixed
 - `Deserializer` rejects malformed BCS with an `IOException`: lengths beyond the remaining input
@@ -46,6 +59,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   encoding is unchanged.
 - String arguments, gas station requests and `HttpResponse` bodies always use UTF-8. On Java 17 with a
   non-UTF-8 locale (for example `LC_ALL=C` in a container), non-ASCII characters were replaced with `?`.
+- MultiEd25519 accounts with a threshold above 1, or whose signer is not key 0, could not transact: only
+  one signature was produced and `SignedTransaction` always claimed it came from key 0. All roles (sender,
+  secondary signer, fee payer) now carry every signature with a matching bitmap, byte-identical to the
+  TypeScript SDK. New `MultiEd25519Account.getMultiEd25519PublicKey()`,
+  `MultiEd25519Signature.fromIndices` / `getSignerIndices`, and a `MultiEd25519Authenticator` constructor
+  taking a public key and a multi-signature.
+- **Security:** `MultiEd25519PublicKey.verifySignature` accepted one signature by the first key whatever the
+  threshold. It now requires a `MultiEd25519Signature` with at least threshold valid signatures; a plain
+  signature is accepted only for a threshold of 1.
 
 ## [2.1.0] - 2026-12-29
 

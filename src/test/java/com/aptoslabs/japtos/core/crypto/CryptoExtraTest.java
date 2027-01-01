@@ -122,7 +122,7 @@ class CryptoExtraTest {
     }
 
     @Test
-    @DisplayName("MultiEd25519PublicKey serializes vector<key> + threshold and validates inputs")
+    @DisplayName("MultiEd25519PublicKey is concat(keys) + threshold and validates inputs")
     void multiEd25519PublicKey() throws IOException {
         Ed25519PrivateKey priv1 = Ed25519PrivateKey.generate();
         Ed25519PrivateKey priv2 = Ed25519PrivateKey.generate();
@@ -134,8 +134,8 @@ class CryptoExtraTest {
         assertEquals(2, multi.getPublicKeys().size());
         assertTrue(multi.toString().contains("threshold=2"));
 
-        // 1 (count) + 2*(1 len + 32) + 1 (threshold) = 68
-        assertEquals(68, multi.toBytes().length);
+        // 2*32 + 1 (threshold) = 65
+        assertEquals(65, multi.toBytes().length);
         assertEquals(multi.toBytes().length * 2, multi.toHexString().length());
 
         // authKey() uses the scheme-1 derivation over concat(pubkey_bytes..., threshold), which
@@ -154,7 +154,7 @@ class CryptoExtraTest {
     }
 
     @Test
-    @DisplayName("MultiEd25519PublicKey verifies against its first key")
+    @DisplayName("A 1-of-1 MultiEd25519PublicKey verifies a plain signature")
     void multiEd25519PublicKeyVerify() {
         Ed25519PrivateKey priv = Ed25519PrivateKey.generate();
         MultiEd25519PublicKey multi = new MultiEd25519PublicKey(List.of(priv.publicKey()), 1);
@@ -169,6 +169,7 @@ class CryptoExtraTest {
         byte[] bitmap = MultiEd25519Signature.createBitmap(List.of(0, 2, 5));
         assertEquals(4, bitmap.length);
         assertEquals((byte) 0xA4, bitmap[0]);
+        bitmap = MultiEd25519Signature.createBitmap(List.of(0, 5));
 
         Signature sig1 = Signature.fromBytes(new byte[64]);
         Signature sig2 = Signature.fromBytes(new byte[64]);
@@ -179,8 +180,8 @@ class CryptoExtraTest {
         assertArrayEquals(bitmap, multiSig.getBitmap());
         assertEquals(2, multiSig.getSignatures().size());
 
-        // serialize: 1 (count) + 2*64 + 4 (bitmap) = 133
-        assertEquals(133, multiSig.toBytes().length);
+        // 2*64 + 4 (bitmap) = 132
+        assertEquals(132, multiSig.toBytes().length);
         assertTrue(multiSig.toString().contains("signatures=2"));
     }
 

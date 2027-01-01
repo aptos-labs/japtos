@@ -92,7 +92,7 @@ public class SignedTransaction implements Serializable {
         } else if (authenticator instanceof MultiEd25519Authenticator multiAuth) {
             this.authenticator = new TransactionAuthenticatorMultiEd25519(
                     multiAuth.getPublicKeys(),
-                    multiAuth.getSignatureObject(),
+                    multiAuth.getMultiEd25519Signature(),
                     multiAuth.getThreshold()
             );
         } else if (authenticator instanceof MultiKeyAuthenticator multiKeyAuth) {

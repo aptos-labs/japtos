@@ -183,7 +183,7 @@ class AccountVariantsTest {
     }
 
     @Test
-    @DisplayName("MultiEd25519Account derives a scheme-1 address and signs with the first key")
+    @DisplayName("MultiEd25519Account derives a scheme-1 address and signs")
     void multiEd25519Account() throws Exception {
         Ed25519Account a1 = Account.generate();
         Ed25519Account a2 = Account.generate();

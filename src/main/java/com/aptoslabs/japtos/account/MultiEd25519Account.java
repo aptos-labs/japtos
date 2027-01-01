@@ -1,49 +1,72 @@
 package com.aptoslabs.japtos.account;
 
 import com.aptoslabs.japtos.core.AccountAddress;
-import com.aptoslabs.japtos.core.AuthenticationKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PrivateKey;
 import com.aptoslabs.japtos.core.crypto.Ed25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MultiEd25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MultiEd25519Signature;
 import com.aptoslabs.japtos.core.crypto.Signature;
 import com.aptoslabs.japtos.transaction.RawTransaction;
 import com.aptoslabs.japtos.transaction.authenticator.AccountAuthenticator;
 import com.aptoslabs.japtos.transaction.authenticator.MultiEd25519Authenticator;
 import com.aptoslabs.japtos.utils.CryptoUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * MultiEd25519 account implementation for multi-signature transactions.
+ * MultiEd25519 (M-of-N, legacy scheme 1) account implementation for multi-signature transactions.
+ *
+ * <p>The account holds exactly {@code threshold} signers, and every signature it makes is a
+ * {@link MultiEd25519Signature} by all of them.</p>
  */
 public class MultiEd25519Account extends Account {
     private final List<Ed25519PrivateKey> privateKeys;
     private final List<Ed25519PublicKey> publicKeys;
-    private final int threshold;
+    private final MultiEd25519PublicKey multiPublicKey;
     private final AccountAddress accountAddress;
     private final List<Integer> signerIndices;
 
     private MultiEd25519Account(List<Ed25519PrivateKey> privateKeys, List<Ed25519PublicKey> publicKeys, int threshold, List<Integer> signerIndices) {
-        this.privateKeys = privateKeys;
-        this.publicKeys = publicKeys;
-        this.threshold = threshold;
-        this.signerIndices = signerIndices;
-        this.accountAddress = deriveAccountAddress();
+        this.multiPublicKey = new MultiEd25519PublicKey(publicKeys, threshold);
+        this.privateKeys = List.copyOf(privateKeys);
+        this.publicKeys = multiPublicKey.getPublicKeys();
+        this.signerIndices = List.copyOf(signerIndices);
+        this.accountAddress = multiPublicKey.accountAddress();
     }
 
+    /**
+     * Creates an account from all of its private keys. The first {@code threshold} of them sign.
+     *
+     * @param privateKeys the private keys of every key in the account, in key order (1 to 32)
+     * @param threshold   the number of signatures the account needs
+     * @throws IllegalArgumentException if {@code threshold} is not between 1 and the number of keys
+     */
     public static MultiEd25519Account fromPrivateKeys(List<Ed25519PrivateKey> privateKeys, int threshold) {
         List<Ed25519PublicKey> publicKeys = new ArrayList<>();
         for (Ed25519PrivateKey privateKey : privateKeys) {
             publicKeys.add(privateKey.publicKey());
         }
-        // For fromPrivateKeys, assume indices are 0, 1, 2, etc.
+        if (threshold < 1 || threshold > privateKeys.size()) {
+            throw new IllegalArgumentException(
+                    "Threshold must be between 1 and " + privateKeys.size() + ", got: " + threshold);
+        }
         List<Integer> indices = new ArrayList<>();
-        for (int i = 0; i < privateKeys.size(); i++) {
+        for (int i = 0; i < threshold; i++) {
             indices.add(i);
         }
-        return new MultiEd25519Account(privateKeys, publicKeys, threshold, indices);
+        return new MultiEd25519Account(privateKeys.subList(0, threshold), publicKeys, threshold, indices);
     }
 
+    /**
+     * Creates an account from its public keys and the signers available here.
+     *
+     * @param signers    exactly {@code threshold} different {@link Ed25519Account}s, in any order
+     * @param publicKeys every public key in the account, in key order (1 to 32)
+     * @param threshold  the number of signatures the account needs
+     * @throws IllegalArgumentException if the signers, keys or threshold are invalid
+     */
     public static MultiEd25519Account from(List<Account> signers, List<Ed25519PublicKey> publicKeys, int threshold) {
         // Validate inputs
         if (signers == null || publicKeys == null) {
@@ -54,6 +77,10 @@ public class MultiEd25519Account extends Account {
         }
         if (signers.size() == 0) {
             throw new IllegalArgumentException("At least one signer is required");
+        }
+        if (signers.size() < threshold) {
+            throw new IllegalArgumentException("Number of signers (" + signers.size()
+                    + ") is below the threshold (" + threshold + ")");
         }
         if (publicKeys.size() == 0) {
             throw new IllegalArgumentException("At least one public key is required");
@@ -76,6 +103,9 @@ public class MultiEd25519Account extends Account {
                     );
                 }
 
+                if (signerIndices.contains(index)) {
+                    throw new IllegalArgumentException("Duplicate signer " + signerPublicKey);
+                }
                 privateKeys.add(ed25519Account.getPrivateKey());
                 signerIndices.add(index);
             } else {
@@ -120,10 +150,28 @@ public class MultiEd25519Account extends Account {
         return -1;
     }
 
+    /**
+     * Returns the first public key only.
+     *
+     * @deprecated This single key neither derives the account address nor verifies the account's signatures.
+     * Use {@link #getMultiEd25519PublicKey()}.
+     */
+    @Deprecated
     @Override
     public Ed25519PublicKey getPublicKey() {
-        // Return the first public key as the primary one
         return publicKeys.get(0);
+    }
+
+    /**
+     * Returns the account's multi-signature public key, which derives its address and verifies its signatures.
+     */
+    public MultiEd25519PublicKey getMultiEd25519PublicKey() {
+        return multiPublicKey;
+    }
+
+    @Override
+    public boolean verifySignature(byte[] message, Signature signature) {
+        return multiPublicKey.verifySignature(message, signature);
     }
 
     @Override
@@ -138,53 +186,43 @@ public class MultiEd25519Account extends Account {
 
     @Override
     public AccountAuthenticator signWithAuthenticator(byte[] message) {
-        // For simplicity, sign with the first private key
-        Signature signature = privateKeys.get(0).sign(message);
-        return new MultiEd25519Authenticator(publicKeys, signature, threshold, signerIndices);
+        return new MultiEd25519Authenticator(multiPublicKey, sign(message));
     }
 
     @Override
     public AccountAuthenticator signTransactionWithAuthenticator(RawTransaction transaction) throws Exception {
-        // For simplicity, sign with the first private key
-        Signature signature = signTransaction(transaction);
-        return new MultiEd25519Authenticator(publicKeys, signature, threshold, signerIndices);
+        return new MultiEd25519Authenticator(multiPublicKey, signTransaction(transaction));
+    }
+
+    /**
+     * Signs a message with every signer of this account.
+     *
+     * @return one signature per signer, in key order, with the signer bitmap
+     */
+    @Override
+    public MultiEd25519Signature sign(byte[] message) {
+        List<Signature> signatures = new ArrayList<>();
+        for (Ed25519PrivateKey privateKey : privateKeys) {
+            signatures.add(privateKey.sign(message));
+        }
+        return MultiEd25519Signature.fromIndices(signatures, signerIndices);
     }
 
     @Override
-    public Signature sign(byte[] message) {
-        // For simplicity, sign with the first private key
-        return privateKeys.get(0).sign(message);
-    }
-
-    @Override
-    public Signature signTransaction(RawTransaction transaction) throws Exception {
+    public MultiEd25519Signature signTransaction(RawTransaction transaction) throws Exception {
         // Match Ed25519Account.signTransaction: sha3("APTOS::RawTransaction") || BCS(RawTransaction)
-        byte[] domain = "APTOS::RawTransaction".getBytes();
+        byte[] domain = "APTOS::RawTransaction".getBytes(StandardCharsets.UTF_8);
         byte[] prefixHash = CryptoUtils.sha3_256(domain);
         byte[] txnBytes = transaction.bcsToBytes();
         byte[] signingMessage = new byte[prefixHash.length + txnBytes.length];
         System.arraycopy(prefixHash, 0, signingMessage, 0, prefixHash.length);
         System.arraycopy(txnBytes, 0, signingMessage, prefixHash.length, txnBytes.length);
-        return privateKeys.get(0).sign(signingMessage);
+        return sign(signingMessage);
     }
 
-    private AccountAddress deriveAccountAddress() {
-        // Derive auth key for MultiEd25519: sha3_256(concat(pubkeys..., threshold) || 0x01)
-        // This maintains backward compatibility for existing MultiEd25519 accounts
-        int n = publicKeys.size();
-        byte[] multiPk = new byte[n * 32 + 1];
-        int off = 0;
-        for (Ed25519PublicKey pk : publicKeys) {
-            byte[] b = pk.toBytes();
-            System.arraycopy(b, 0, multiPk, off, 32);
-            off += 32;
-        }
-        multiPk[off] = (byte) (threshold & 0xFF);
-        // Scheme 1 for MultiEd25519 (maintaining backward compatibility)
-        AuthenticationKey ak = AuthenticationKey.fromSchemeAndBytes((byte) 1, multiPk);
-        return ak.accountAddress();
-    }
-
+    /**
+     * Returns the private keys that sign, in key order: {@code threshold} of them.
+     */
     public List<Ed25519PrivateKey> getPrivateKeys() {
         return privateKeys;
     }
@@ -194,9 +232,12 @@ public class MultiEd25519Account extends Account {
     }
 
     public int getThreshold() {
-        return threshold;
+        return multiPublicKey.getThreshold();
     }
 
+    /**
+     * Returns the indices of the signing keys in {@link #getPublicKeys()}, ascending.
+     */
     public List<Integer> getSignerIndices() {
         return signerIndices;
     }

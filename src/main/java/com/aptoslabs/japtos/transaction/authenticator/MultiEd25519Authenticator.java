@@ -2,6 +2,8 @@ package com.aptoslabs.japtos.transaction.authenticator;
 
 import com.aptoslabs.japtos.bcs.Serializer;
 import com.aptoslabs.japtos.core.crypto.Ed25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MultiEd25519PublicKey;
+import com.aptoslabs.japtos.core.crypto.MultiEd25519Signature;
 import com.aptoslabs.japtos.core.crypto.Signature;
 
 import java.io.IOException;
@@ -17,7 +19,7 @@ import java.util.List;
  * <p>The authenticator includes:</p>
  * <ul>
  *   <li>A list of Ed25519 public keys</li>
- *   <li>A signature from one or more of the private keys</li>
+ *   <li>The signatures, normally a {@link MultiEd25519Signature}</li>
  *   <li>A threshold indicating how many signatures are required</li>
  *   <li>A bitmap indicating which public keys contributed to the signature</li>
  * </ul>
@@ -25,10 +27,10 @@ import java.util.List;
  * <p>Example usage:</p>
  * <pre>{@code
  * List<Ed25519PublicKey> publicKeys = Arrays.asList(key1, key2, key3);
- * Signature signature = privateKey.sign(message);
+ * MultiEd25519Signature signature = MultiEd25519Signature.fromIndices(
+ *     Arrays.asList(privateKey1.sign(message), privateKey3.sign(message)), Arrays.asList(0, 2));
  * MultiEd25519Authenticator auth = new MultiEd25519Authenticator(
- *     publicKeys, signature, 2, Arrays.asList(0, 2)
- * );
+ *     new MultiEd25519PublicKey(publicKeys, 2), signature);
  * }</pre>
  *
  * @see Ed25519Authenticator
@@ -45,26 +47,47 @@ public class MultiEd25519Authenticator implements AccountAuthenticator {
      * Creates a new MultiEd25519Authenticator with the specified parameters.
      *
      * @param publicKeys    the list of Ed25519 public keys in the multi-signature setup
-     * @param signature     the signature from one or more of the private keys
+     * @param signature     a {@link MultiEd25519Signature}, or a plain Ed25519 signature made by the single
+     *                      key in {@code signerIndices}
      * @param threshold     the minimum number of signatures required
      * @param signerIndices the indices of the public keys that contributed to the signature
+     * @throws IllegalArgumentException if {@code signature} is a {@link MultiEd25519Signature} made by other
+     *                                  indices
      */
     public MultiEd25519Authenticator(List<Ed25519PublicKey> publicKeys, Signature signature, int threshold, List<Integer> signerIndices) {
         this.publicKeys = publicKeys;
         this.signature = signature;
         this.threshold = threshold;
         this.signerIndices = signerIndices;
+        if (signature instanceof MultiEd25519Signature multi && !multi.getSignerIndices().equals(signerIndices)) {
+            throw new IllegalArgumentException("Signer indices " + signerIndices
+                    + " do not match the signature bitmap " + multi.getSignerIndices());
+        }
     }
 
     /**
-     * Creates a new MultiEd25519Authenticator for single signer (backward compatibility).
+     * Creates a new MultiEd25519Authenticator from a public key and a multi-signature.
+     *
+     * @param publicKey the multi-signature public key
+     * @param signature the multi-signature
+     */
+    public MultiEd25519Authenticator(MultiEd25519PublicKey publicKey, MultiEd25519Signature signature) {
+        this(publicKey.getPublicKeys(), signature, publicKey.getThreshold(), signature.getSignerIndices());
+    }
+
+    /**
+     * Creates a new MultiEd25519Authenticator without explicit signer indices.
+     *
+     * <p>The indices come from a {@link MultiEd25519Signature}'s bitmap; a plain Ed25519 signature is taken to
+     * be made by the first key.</p>
      *
      * @param publicKeys the list of Ed25519 public keys in the multi-signature setup
      * @param signature  the signature from the private key
      * @param threshold  the minimum number of signatures required
      */
     public MultiEd25519Authenticator(List<Ed25519PublicKey> publicKeys, Signature signature, int threshold) {
-        this(publicKeys, signature, threshold, List.of(0)); // Default to first signer
+        this(publicKeys, signature, threshold,
+                signature instanceof MultiEd25519Signature multi ? multi.getSignerIndices() : List.of(0));
     }
 
     @Override
@@ -72,80 +95,37 @@ public class MultiEd25519Authenticator implements AccountAuthenticator {
         // AccountAuthenticator variant for MultiEd25519 is 1 (Ed25519=0, MultiEd25519=1, SingleKey=2...)
         serializer.serializeU8((byte) 1);
 
-        // MultiEd25519PublicKey BCS structure as bytes: concat(pubkeys[0..n-1], threshold)
-        byte[] pkBytes = new byte[publicKeys.size() * 32 + 1];
-        int offset = 0;
-        for (Ed25519PublicKey publicKey : publicKeys) {
-            byte[] pk = publicKey.toBytes();
-            if (pk.length != 32) {
-                throw new IllegalArgumentException("Ed25519 public key must be 32 bytes");
-            }
-            System.arraycopy(pk, 0, pkBytes, offset, 32);
-            offset += 32;
-        }
-        pkBytes[offset] = (byte) (threshold & 0xFF);
-        serializer.serializeBytes(pkBytes);
-
-        // MultiEd25519Signature BCS structure as bytes: concat(signatures..., bitmap)
-        byte[] sig = signature.toBytes();
-        if (sig.length != 64) {
-            throw new IllegalArgumentException("Ed25519 signature must be 64 bytes");
-        }
-        byte[] sigBytes = new byte[64 + 4];
-        System.arraycopy(sig, 0, sigBytes, 0, 64);
-
-        // Create bitmap based on signer indices
-        byte[] bitmap = createBitmap(signerIndices, publicKeys.size());
-        System.arraycopy(bitmap, 0, sigBytes, 64, 4);
-
-        serializer.serializeBytes(sigBytes);
+        getMultiEd25519PublicKey().serialize(serializer);
+        getMultiEd25519Signature().serialize(serializer);
     }
 
     /**
-     * Creates a bitmap indicating which public keys contributed to the signature.
-     *
-     * <p>The bitmap is a 4-byte array where each bit represents whether a public key
-     * at that index contributed to the signature. The bitmap is MSB-first per byte.</p>
-     *
-     * @param signerIndices the indices of the public keys that signed
-     * @param totalKeys     the total number of public keys in the multi-signature setup
-     * @return a 4-byte bitmap array
+     * Returns the public keys and threshold as one multi-signature public key.
      */
-    private byte[] createBitmap(List<Integer> signerIndices, int totalKeys) {
-        byte[] bitmap = new byte[4];
+    public MultiEd25519PublicKey getMultiEd25519PublicKey() {
+        return new MultiEd25519PublicKey(publicKeys, threshold);
+    }
 
+    /**
+     * Returns the signature with its signer bitmap.
+     *
+     * @throws IllegalArgumentException if the signer indices do not match the signature or the public keys
+     */
+    public MultiEd25519Signature getMultiEd25519Signature() {
         for (int index : signerIndices) {
-            if (index < 0 || index >= totalKeys) {
-                throw new IllegalArgumentException("Signer index " + index + " is out of bounds for " + totalKeys + " keys");
-            }
-
-            // Calculate byte and bit position
-            int byteIndex = index / 8;
-            int bitPosition = 7 - (index % 8); // MSB-first
-
-            if (byteIndex < 4) {
-                bitmap[byteIndex] |= (1 << bitPosition);
+            if (index < 0 || index >= publicKeys.size()) {
+                throw new IllegalArgumentException(
+                        "Signer index " + index + " is out of bounds for " + publicKeys.size() + " keys");
             }
         }
-
-        return bitmap;
+        return signature instanceof MultiEd25519Signature multi
+                ? multi
+                : MultiEd25519Signature.fromIndices(List.of(signature), signerIndices);
     }
 
     @Override
     public byte[] getAuthenticationKey() {
-        // Derive the MultiEd25519 (scheme 1) authentication key over the raw layout
-        // concat(pubkey_bytes..., threshold), matching MultiEd25519Account.deriveAccountAddress()
-        // so the authentication key equals the signing account's address.
-        byte[] multiPk = new byte[publicKeys.size() * 32 + 1];
-        int offset = 0;
-        for (Ed25519PublicKey publicKey : publicKeys) {
-            byte[] pk = publicKey.toBytes();
-            System.arraycopy(pk, 0, multiPk, offset, 32);
-            offset += 32;
-        }
-        multiPk[offset] = (byte) (threshold & 0xFF);
-        return com.aptoslabs.japtos.core.AuthenticationKey
-                .fromSchemeAndBytes((byte) 1, multiPk).toBytes();
+        return getMultiEd25519PublicKey().authKey().toBytes();
     }
 
     @Override

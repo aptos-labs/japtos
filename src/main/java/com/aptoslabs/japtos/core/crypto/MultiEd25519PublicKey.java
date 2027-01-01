@@ -2,10 +2,10 @@ package com.aptoslabs.japtos.core.crypto;
 
 import com.aptoslabs.japtos.bcs.Serializer;
 import com.aptoslabs.japtos.core.AuthenticationKey;
-import com.aptoslabs.japtos.utils.Logger;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Represents a multi-signature Ed25519 public key for threshold-based authentication.
@@ -43,8 +43,8 @@ import java.util.List;
  * // Get authentication key
  * AuthenticationKey authKey = multiKey.authKey();
  *
- * // Serialize for transmission
- * byte[] serialized = multiKey.toBytes();
+ * // Raw key bytes: pubkey_1 || ... || pubkey_n || threshold
+ * byte[] raw = multiKey.toBytes();
  * }</pre>
  *
  * @see Ed25519PublicKey
@@ -54,6 +54,11 @@ import java.util.List;
  * @since 1.0.0
  */
 public class MultiEd25519PublicKey implements PublicKey {
+    /**
+     * The maximum number of keys in a MultiEd25519 public key.
+     */
+    public static final int MAX_KEYS = 32;
+
     private final List<Ed25519PublicKey> publicKeys;
     private final int threshold;
 
@@ -63,13 +68,17 @@ public class MultiEd25519PublicKey implements PublicKey {
      * <p>The threshold must be between 1 and the number of public keys (inclusive).
      * For M-of-N multi-signature, threshold = M and publicKeys.size() = N.</p>
      *
-     * @param publicKeys the list of Ed25519 public keys (must not be empty)
+     * @param publicKeys the list of Ed25519 public keys (1 to {@value #MAX_KEYS} keys)
      * @param threshold  the minimum number of signatures required (1 ≤ threshold ≤ N)
-     * @throws IllegalArgumentException if threshold is invalid or publicKeys is empty
+     * @throws IllegalArgumentException if threshold is invalid, or publicKeys is empty or too long
      */
     public MultiEd25519PublicKey(List<Ed25519PublicKey> publicKeys, int threshold) {
         if (publicKeys == null || publicKeys.isEmpty()) {
             throw new IllegalArgumentException("Public keys list cannot be null or empty");
+        }
+        if (publicKeys.size() > MAX_KEYS) {
+            throw new IllegalArgumentException(
+                    "MultiEd25519 supports at most " + MAX_KEYS + " public keys, got: " + publicKeys.size());
         }
         if (threshold < 1 || threshold > publicKeys.size()) {
             throw new IllegalArgumentException(
@@ -79,17 +88,23 @@ public class MultiEd25519PublicKey implements PublicKey {
         this.threshold = threshold;
     }
 
+    /**
+     * Returns the raw key bytes, {@code pubkey_1 || ... || pubkey_n || threshold}.
+     *
+     * <p>{@link #serialize(Serializer)} writes the same bytes with a length prefix.</p>
+     *
+     * @return the {@code 32 * n + 1} key bytes
+     */
     @Override
     public byte[] toBytes() {
-        // For MultiEd25519, we need to serialize the structure
-        try {
-            Serializer serializer = new Serializer();
-            serialize(serializer);
-            return serializer.toByteArray();
-        } catch (IOException e) {
-            Logger.error("Failed to serialize MultiEd25519PublicKey", e);
-            throw new RuntimeException("Failed to serialize MultiEd25519PublicKey", e);
+        byte[] bytes = new byte[publicKeys.size() * Ed25519PublicKey.LENGTH + 1];
+        int offset = 0;
+        for (Ed25519PublicKey publicKey : publicKeys) {
+            System.arraycopy(publicKey.toBytes(), 0, bytes, offset, Ed25519PublicKey.LENGTH);
+            offset += Ed25519PublicKey.LENGTH;
         }
+        bytes[offset] = (byte) threshold;
+        return bytes;
     }
 
     @Override
@@ -99,49 +114,52 @@ public class MultiEd25519PublicKey implements PublicKey {
 
     @Override
     public AuthenticationKey authKey() {
-        // MultiEd25519 auth keys are derived under scheme 1 over the raw layout
-        // concat(pubkey_bytes..., threshold), matching MultiEd25519Account.deriveAccountAddress()
-        // and the Aptos on-chain derivation. This keeps accountAddress() consistent with accounts.
-        byte[] multiPk = new byte[publicKeys.size() * Ed25519PublicKey.LENGTH + 1];
-        int offset = 0;
-        for (Ed25519PublicKey publicKey : publicKeys) {
-            System.arraycopy(publicKey.toBytes(), 0, multiPk, offset, Ed25519PublicKey.LENGTH);
-            offset += Ed25519PublicKey.LENGTH;
-        }
-        multiPk[offset] = (byte) (threshold & 0xFF);
-        return AuthenticationKey.fromSchemeAndBytes((byte) 1, multiPk);
+        return AuthenticationKey.fromSchemeAndBytes((byte) 1, toBytes());
     }
 
+    /**
+     * Verifies a multi-signature the way the Aptos network does.
+     *
+     * <p>For a {@link MultiEd25519Signature}, at least {@link #getThreshold()} keys must have signed, every
+     * signer index must name one of the keys, and every signature must be valid. A plain Ed25519
+     * {@link Signature} carries no signer index and is accepted only if the threshold is 1 and it is valid
+     * for one of the keys.</p>
+     *
+     * @param message   the original message that was signed
+     * @param signature the signature to verify
+     * @return true if the signature satisfies this multi-signature key
+     */
     @Override
     public boolean verifySignature(byte[] message, Signature signature) {
-        // For MultiEd25519, we need to verify against the threshold number of public keys
-        // This is a simplified implementation - in practice, you'd need to verify the multi-signature
-        return publicKeys.get(0).verifySignature(message, signature);
+        if (signature instanceof MultiEd25519Signature multi) {
+            List<Integer> indices = multi.getSignerIndices();
+            if (indices.size() < threshold) {
+                return false;
+            }
+            for (int i = 0; i < indices.size(); i++) {
+                int index = indices.get(i);
+                if (index >= publicKeys.size()
+                        || !publicKeys.get(index).verifySignature(message, multi.getSignature(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return threshold == 1
+                && publicKeys.stream().anyMatch(publicKey -> publicKey.verifySignature(message, signature));
     }
 
     /**
      * Serializes this MultiEd25519PublicKey using BCS (Binary Canonical Serialization).
      *
-     * <p>The serialization format includes:
-     * <ol>
-     *   <li>Number of public keys as ULEB128</li>
-     *   <li>Each public key as 32 bytes</li>
-     *   <li>Threshold as single byte</li>
-     * </ol>
+     * <p>The format is the chain's: the {@link #toBytes()} bytes, prefixed with their length as ULEB128.</p>
      *
      * @param serializer the BCS serializer to write to
      * @throws IOException if serialization fails
      * @see Serializer
      */
     public void serialize(Serializer serializer) throws IOException {
-        // Serialize public keys as a vector
-        serializer.serializeU32AsUleb128(publicKeys.size());
-        for (Ed25519PublicKey publicKey : publicKeys) {
-            serializer.serializeBytes(publicKey.toBytes());
-        }
-
-        // Serialize threshold
-        serializer.serializeU8((byte) threshold);
+        serializer.serializeBytes(toBytes());
     }
 
     /**
@@ -163,6 +181,18 @@ public class MultiEd25519PublicKey implements PublicKey {
      */
     public int getThreshold() {
         return threshold;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        return obj instanceof MultiEd25519PublicKey other
+                && threshold == other.threshold
+                && publicKeys.equals(other.publicKeys);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(publicKeys, threshold);
     }
 
     @Override
