@@ -10,11 +10,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `Deserializer.assertFinished()`, which rejects unread trailing bytes.
 
+### Changed
+- `RawTransaction` and `Transaction` throw `IllegalArgumentException` for a chain ID outside 0-255
+  instead of truncating it to one byte when serializing.
+- `TypeTag.toString()` returns Move syntax (`vector<u8>`, `0x…::coin::Coin<…>`), so `StructTag.toString()`
+  no longer prints Java object names for type arguments.
+
 ### Fixed
 - `Deserializer` rejects malformed BCS with an `IOException`: lengths beyond the remaining input
   (previously `OutOfMemoryError` or `NegativeArraySizeException` from a 5-byte input), non-canonical or
   overflowing ULEB128, bools other than 0 or 1, and invalid UTF-8 strings. Empty strings and vectors at
   the end of the input are now accepted. `KeylessPublicKey.fromHexString` rejects trailing bytes.
+- `MoveOption` throws for `u128` / `u256` values that are negative or too large. Previously they were
+  silently changed: `MoveOption.u128(2^128 + 5)` was encoded as `5`. Options of `U64Vector` and of other
+  options are now supported.
+- `TransactionArgument.String` and `TransactionArgument.U64Vector` are encoded correctly as script
+  arguments (`TransactionArgument::Serialized`, tag 9). Previously the bytes were malformed. Entry function
+  encoding is unchanged.
+- String arguments, gas station requests and `HttpResponse` bodies always use UTF-8. On Java 17 with a
+  non-UTF-8 locale (for example `LC_ALL=C` in a container), non-ASCII characters were replaced with `?`.
 
 ## [2.1.0] - 2026-12-29
 

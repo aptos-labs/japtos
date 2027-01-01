@@ -103,7 +103,15 @@ public class RawTransaction implements Serializable {
         this.maxGasAmount = maxGasAmount;
         this.gasUnitPrice = gasUnitPrice;
         this.expirationTimestampSecs = expirationTimestampSecs;
-        this.chainId = chainId;
+        this.chainId = checkChainId(chainId);
+    }
+
+    /** The chain ID is a u8 on chain; a wider value would be silently truncated when serialized. */
+    static long checkChainId(long chainId) {
+        if (chainId < 0 || chainId > 255) {
+            throw new IllegalArgumentException("Chain ID must be between 0 and 255, got: " + chainId);
+        }
+        return chainId;
     }
 
 
@@ -131,7 +139,7 @@ public class RawTransaction implements Serializable {
         this.maxGasAmount = DEFAULT_MAX_GAS;
         this.gasUnitPrice = DEFAULT_GAS_PRICE;
         this.expirationTimestampSecs = expirationTimestampSecs;
-        this.chainId = chainId;
+        this.chainId = checkChainId(chainId);
     }
 
     /**

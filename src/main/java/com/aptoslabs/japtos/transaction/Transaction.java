@@ -76,7 +76,7 @@ public class Transaction {
         this.maxGasAmount = maxGasAmount;
         this.gasUnitPrice = gasUnitPrice;
         this.expirationTimestampSecs = expirationTimestampSecs;
-        this.chainId = chainId;
+        this.chainId = RawTransaction.checkChainId(chainId);
     }
 
     /**

@@ -64,6 +64,11 @@ public abstract class TypeTag implements Serializable {
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 0); // Bool tag
         }
+
+        @Override
+        public String toString() {
+            return "bool";
+        }
     }
 
     /**
@@ -75,6 +80,11 @@ public abstract class TypeTag implements Serializable {
         @Override
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 1); // U8 tag
+        }
+
+        @Override
+        public String toString() {
+            return "u8";
         }
     }
 
@@ -88,6 +98,11 @@ public abstract class TypeTag implements Serializable {
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 2); // U64 tag
         }
+
+        @Override
+        public String toString() {
+            return "u64";
+        }
     }
 
     /**
@@ -99,6 +114,11 @@ public abstract class TypeTag implements Serializable {
         @Override
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 3); // U128 tag
+        }
+
+        @Override
+        public String toString() {
+            return "u128";
         }
     }
 
@@ -113,6 +133,11 @@ public abstract class TypeTag implements Serializable {
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 4); // Address tag
         }
+
+        @Override
+        public String toString() {
+            return "address";
+        }
     }
 
     /**
@@ -125,6 +150,11 @@ public abstract class TypeTag implements Serializable {
         @Override
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 5); // Signer tag
+        }
+
+        @Override
+        public String toString() {
+            return "signer";
         }
     }
 
@@ -160,6 +190,11 @@ public abstract class TypeTag implements Serializable {
          */
         public TypeTag getElementType() {
             return elementType;
+        }
+
+        @Override
+        public String toString() {
+            return "vector<" + elementType + ">";
         }
     }
 
@@ -198,6 +233,11 @@ public abstract class TypeTag implements Serializable {
         public StructTag getStructTag() {
             return structTag;
         }
+
+        @Override
+        public String toString() {
+            return structTag.toString();
+        }
     }
 
     /**
@@ -207,6 +247,11 @@ public abstract class TypeTag implements Serializable {
         @Override
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 8); // U16 tag
+        }
+
+        @Override
+        public String toString() {
+            return "u16";
         }
     }
 
@@ -218,6 +263,11 @@ public abstract class TypeTag implements Serializable {
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 9); // U32 tag
         }
+
+        @Override
+        public String toString() {
+            return "u32";
+        }
     }
 
     /**
@@ -227,6 +277,11 @@ public abstract class TypeTag implements Serializable {
         @Override
         public void serialize(Serializer serializer) throws IOException {
             serializer.serializeU8((byte) 10); // U256 tag
+        }
+
+        @Override
+        public String toString() {
+            return "u256";
         }
     }
 }

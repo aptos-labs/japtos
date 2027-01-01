@@ -114,7 +114,7 @@ public class Ed25519Account extends Account {
     @Override
     public Signature signTransaction(RawTransaction transaction) throws Exception {
         // Aptos signing message: sha3("APTOS::RawTransaction") || BCS(RawTransaction)
-        byte[] domain = "APTOS::RawTransaction".getBytes();
+        byte[] domain = "APTOS::RawTransaction".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] prefixHash = CryptoUtils.sha3_256(domain);
         byte[] txnBytes = transaction.bcsToBytes();
         byte[] signingMessage = new byte[prefixHash.length + txnBytes.length];

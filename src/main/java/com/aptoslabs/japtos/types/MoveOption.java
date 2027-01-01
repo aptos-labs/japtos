@@ -6,7 +6,6 @@ import com.aptoslabs.japtos.core.AccountAddress;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -153,66 +152,8 @@ public class MoveOption<T extends TransactionArgument> extends TransactionArgume
         
         // Then serialize the element if present
         if (isSome()) {
-            T value = vec.get(0);
-            // Each element serializes its raw value for entry functions
-            if (value instanceof TransactionArgument.AccountAddress) {
-                serializer.serializeAccountAddress(((TransactionArgument.AccountAddress) value).getValue());
-            } else if (value instanceof TransactionArgument.U64) {
-                serializer.serializeU64(((TransactionArgument.U64) value).getValue());
-            } else if (value instanceof TransactionArgument.U128) {
-                BigInteger val = ((TransactionArgument.U128) value).getValue();
-                byte[] bytes = val.toByteArray();
-                byte[] padded = new byte[16];
-                if (bytes[0] < 0) {
-                    Arrays.fill(padded, (byte) 0);
-                }
-                int srcPos = Math.max(0, bytes.length - 16);
-                int destPos = Math.max(0, 16 - bytes.length);
-                int length = Math.min(bytes.length, 16);
-                System.arraycopy(bytes, srcPos, padded, destPos, length);
-                
-                // Convert to little-endian
-                byte[] littleEndian = new byte[16];
-                for (int i = 0; i < 16; i++) {
-                    littleEndian[i] = padded[15 - i];
-                }
-                serializer.serializeU128(littleEndian);
-            } else if (value instanceof TransactionArgument.U8) {
-                serializer.serializeU8(((TransactionArgument.U8) value).getValue());
-            } else if (value instanceof TransactionArgument.U16) {
-                serializer.serializeU16(((TransactionArgument.U16) value).getValue());
-            } else if (value instanceof TransactionArgument.U32) {
-                serializer.serializeU32(((TransactionArgument.U32) value).getValue());
-            } else if (value instanceof TransactionArgument.U256) {
-                BigInteger val = ((TransactionArgument.U256) value).getValue();
-                byte[] bytes = val.toByteArray();
-                byte[] padded = new byte[32];
-                if (bytes[0] < 0) {
-                    Arrays.fill(padded, (byte) 0);
-                }
-                int srcPos = Math.max(0, bytes.length - 32);
-                int destPos = Math.max(0, 32 - bytes.length);
-                int length = Math.min(bytes.length, 32);
-                System.arraycopy(bytes, srcPos, padded, destPos, length);
-                
-                // Convert to little-endian
-                byte[] littleEndian = new byte[32];
-                for (int i = 0; i < 32; i++) {
-                    littleEndian[i] = padded[31 - i];
-                }
-                serializer.serializeU256(littleEndian);
-            } else if (value instanceof TransactionArgument.Bool) {
-                serializer.serializeBool(((TransactionArgument.Bool) value).getValue());
-            } else if (value instanceof TransactionArgument.String) {
-                // Move String serializes as length-prefixed bytes
-                byte[] strBytes = ((TransactionArgument.String) value).getValue();
-                serializer.serializeBytes(strBytes);
-            } else if (value instanceof TransactionArgument.U8Vector) {
-                byte[] bytes = ((TransactionArgument.U8Vector) value).getValue();
-                serializer.serializeBytes(bytes);
-            } else {
-                throw new IllegalArgumentException("Unsupported MoveOption type: " + value.getClass());
-            }
+            // An Option element is encoded exactly like a standalone entry function argument.
+            serializer.serializeFixedBytes(vec.get(0).serializeForEntryFunction());
         }
         
         return serializer.toByteArray();

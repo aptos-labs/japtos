@@ -10,9 +10,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -85,7 +87,7 @@ public class GasStationClient {
             requestBody.addProperty("recaptchaToken", recaptchaToken);
         }
 
-        byte[] bodyBytes = requestBody.toString().getBytes();
+        byte[] bodyBytes = requestBody.toString().getBytes(StandardCharsets.UTF_8);
 
         // Make HTTP POST request
         HttpResponse response = httpClient.post(url, headers, bodyBytes);
@@ -122,7 +124,7 @@ public class GasStationClient {
 
         String envSegment = "prod".equals(options.getEnv()) ? "" : "." + options.getEnv();
         return String.format("https://api.%s%s.aptoslabs.com/gs/v1",
-                options.getNetwork().toString().toLowerCase(), envSegment);
+                options.getNetwork().toString().toLowerCase(Locale.ROOT), envSegment);
     }
 
     /**

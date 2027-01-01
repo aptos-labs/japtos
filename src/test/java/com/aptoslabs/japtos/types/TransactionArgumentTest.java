@@ -2,6 +2,7 @@ package com.aptoslabs.japtos.types;
 
 import com.aptoslabs.japtos.bcs.Serializer;
 import com.aptoslabs.japtos.core.AccountAddress;
+import com.aptoslabs.japtos.utils.HexUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -149,8 +150,8 @@ class TransactionArgumentTest {
         assertEquals(17, efn.length);
         assertEquals(0x02, efn[0]);
         byte[] t = tagged(arg);
-        assertEquals(0x09, t[0]); // tag 9
-        assertEquals(18, t.length);
+        // Script form: TransactionArgument::Serialized (tag 9), byte length 17, then the BCS vector.
+        assertEquals("0911" + HexUtils.bytesToHex(efn), HexUtils.bytesToHex(t));
     }
 
     @Test
@@ -160,10 +161,8 @@ class TransactionArgumentTest {
         assertEquals("hi", fromString.getStringValue());
         assertArrayEquals("hi".getBytes(), fromString.getValue());
         assertArrayEquals(new byte[]{0x02, 'h', 'i'}, fromString.serializeForEntryFunction());
-        // serialize() (no tag for Move String) also yields the length-prefixed bytes
-        Serializer s = new Serializer();
-        fromString.serialize(s);
-        assertArrayEquals(new byte[]{0x02, 'h', 'i'}, s.toByteArray());
+        // Script form: TransactionArgument::Serialized (tag 9), byte length 3, then the BCS string.
+        assertArrayEquals(new byte[]{0x09, 0x03, 0x02, 'h', 'i'}, tagged(fromString));
 
         TransactionArgument.String fromBytes = new TransactionArgument.String(new byte[]{'a'});
         assertArrayEquals(new byte[]{'a'}, fromBytes.getValue());

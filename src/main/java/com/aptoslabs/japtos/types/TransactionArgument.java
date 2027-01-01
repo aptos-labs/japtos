@@ -25,6 +25,16 @@ public abstract class TransactionArgument implements Serializable {
     }
 
     /**
+     * Writes a script argument as {@code TransactionArgument::Serialized(vector<u8>)} (variant 9), used for
+     * types that have no dedicated variant: the payload is the length-prefixed BCS encoding of the value.
+     */
+    private static void serializeAsSerialized(Serializer serializer, TransactionArgument argument)
+            throws IOException {
+        serializer.serializeU8((byte) 9); // Serialized tag
+        serializer.serializeBytes(argument.serializeForEntryFunction());
+    }
+
+    /**
      * Converts a non-negative integer to a fixed-width little-endian byte array as required by BCS.
      *
      * <p>BCS encodes all integers little-endian, so both the tagged ({@link #serialize}) and the
@@ -208,13 +218,7 @@ public abstract class TransactionArgument implements Serializable {
 
         @Override
         public void serialize(Serializer serializer) throws IOException {
-            serializer.serializeU8((byte) 9); // U64Vector tag
-            // Serialize vector length as ULEB128
-            serializer.serializeU32AsUleb128(values.size());
-            // Serialize each u64 value
-            for (Long value : values) {
-                serializer.serializeU64(value);
-            }
+            serializeAsSerialized(serializer, this);
         }
         
         @Override
@@ -359,15 +363,12 @@ public abstract class TransactionArgument implements Serializable {
         }
 
         public String(java.lang.String value) {
-            this.value = value.getBytes();
+            this.value = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         }
 
         @Override
         public void serialize(Serializer serializer) throws IOException {
-            // For entry functions, Move String serializes exactly like vector<u8>
-            // Just serialize the bytes directly with uleb128 length prefix
-            // This matches the correct BCS format for Move String in entry functions
-            serializer.serializeBytes(value);
+            serializeAsSerialized(serializer, this);
         }
         
         @Override
@@ -383,7 +384,7 @@ public abstract class TransactionArgument implements Serializable {
         }
 
         public java.lang.String getStringValue() {
-            return new java.lang.String(value);
+            return new java.lang.String(value, java.nio.charset.StandardCharsets.UTF_8);
         }
     }
 }

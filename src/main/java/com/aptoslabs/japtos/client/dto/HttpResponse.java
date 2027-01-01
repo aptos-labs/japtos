@@ -16,7 +16,7 @@ public class HttpResponse {
         this.statusCode = statusCode;
         this.statusText = statusText;
         this.body = body;
-        this.bodyBytes = body != null ? body.getBytes() : null;
+        this.bodyBytes = body != null ? body.getBytes(java.nio.charset.StandardCharsets.UTF_8) : null;
         this.headers = headers;
     }
 
@@ -24,7 +24,7 @@ public class HttpResponse {
         this.statusCode = statusCode;
         this.statusText = statusText;
         this.bodyBytes = bodyBytes;
-        this.body = bodyBytes != null ? new String(bodyBytes) : null;
+        this.body = bodyBytes != null ? new String(bodyBytes, java.nio.charset.StandardCharsets.UTF_8) : null;
         this.headers = headers;
     }
 
