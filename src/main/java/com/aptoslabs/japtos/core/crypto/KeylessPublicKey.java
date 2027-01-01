@@ -68,7 +68,9 @@ public class KeylessPublicKey implements PublicKey {
         com.aptoslabs.japtos.bcs.Deserializer deserializer = 
             new com.aptoslabs.japtos.bcs.Deserializer(bytes);
         
-        return deserialize(deserializer);
+        KeylessPublicKey key = deserialize(deserializer);
+        deserializer.assertFinished();
+        return key;
     }
     
     /**

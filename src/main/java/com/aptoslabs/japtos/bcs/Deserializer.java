@@ -20,11 +20,12 @@ public class Deserializer {
      * Deserializes a string (length-prefixed UTF-8 bytes).
      *
      * @return the deserialized string
-     * @throws IOException if deserialization fails
+     * @throws IOException if deserialization fails, including when the bytes are not valid UTF-8
      */
     public String deserializeString() throws IOException {
         byte[] bytes = deserializeBytes();
-        return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        // Strict decoding: new String(...) would silently replace malformed input with U+FFFD.
+        return java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
     }
     
     /**
@@ -46,10 +47,15 @@ public class Deserializer {
      * @throws IOException if not enough bytes available
      */
     public byte[] deserializeFixedBytes(int length) throws IOException {
+        // Check before allocating: the length may come from untrusted input. A negative value is a
+        // u32 above Integer.MAX_VALUE, which can never be satisfied.
+        if (length < 0 || length > buffer.available()) {
+            throw new IOException("Not enough bytes: expected " + Integer.toUnsignedString(length)
+                    + ", got " + buffer.available());
+        }
         byte[] bytes = new byte[length];
-        int read = buffer.read(bytes);
-        if (read != length) {
-            throw new IOException("Not enough bytes: expected " + length + ", got " + read);
+        if (length > 0) { // ByteArrayInputStream.read returns -1, not 0, for an empty read at the end
+            buffer.read(bytes, 0, length);
         }
         return bytes;
     }
@@ -58,14 +64,17 @@ public class Deserializer {
      * Deserializes a boolean value.
      *
      * @return the deserialized boolean
-     * @throws IOException if deserialization fails
+     * @throws IOException if deserialization fails, including for any byte other than 0 or 1
      */
     public boolean deserializeBool() throws IOException {
         int value = buffer.read();
         if (value == -1) {
             throw new IOException("Unexpected end of input");
         }
-        return value != 0;
+        if (value > 1) {
+            throw new IOException("Invalid BCS bool: " + value);
+        }
+        return value == 1;
     }
     
     /**
@@ -118,8 +127,10 @@ public class Deserializer {
     /**
      * Deserializes a ULEB128-encoded u32 value.
      *
-     * @return the deserialized u32 value
-     * @throws IOException if deserialization fails
+     * @return the deserialized u32 value (values above {@link Integer#MAX_VALUE} come back negative,
+     * as for {@link #deserializeU32()})
+     * @throws IOException if deserialization fails, including for values above the u32 range and
+     *                     non-canonical encodings (trailing zero groups)
      */
     public int deserializeUleb128AsU32() throws IOException {
         int value = 0;
@@ -131,6 +142,13 @@ public class Deserializer {
                 throw new IOException("Unexpected end of input while reading ULEB128");
             }
             
+            if (shift == 28 && byte_ > 0x0F) {
+                throw new IOException("ULEB128 value exceeds u32 range");
+            }
+            if (shift > 0 && byte_ == 0) {
+                throw new IOException("Non-canonical ULEB128 encoding");
+            }
+            
             value |= ((byte_ & 0x7F) << shift);
             
             if ((byte_ & 0x80) == 0) {
@@ -138,12 +156,20 @@ public class Deserializer {
             }
             
             shift += 7;
-            if (shift > 31) {
-                throw new IOException("ULEB128 value exceeds u32 range");
-            }
         }
         
         return value;
+    }
+    
+    /**
+     * Checks that all input has been consumed. Call this after reading a complete top-level value.
+     *
+     * @throws IOException if unread bytes remain
+     */
+    public void assertFinished() throws IOException {
+        if (buffer.available() != 0) {
+            throw new IOException("Unexpected trailing bytes: " + buffer.available());
+        }
     }
     
     /**

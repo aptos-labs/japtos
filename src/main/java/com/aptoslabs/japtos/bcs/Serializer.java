@@ -260,9 +260,9 @@ public class Serializer {
      * @throws IOException if writing to the buffer fails
      */
     public void serializeU32AsUleb128(int value) throws IOException {
-        while (value >= 0x80) {
+        while ((value & ~0x7F) != 0) {
             buffer.write((value & 0x7F) | 0x80);
-            value >>= 7;
+            value >>>= 7;
         }
         buffer.write(value & 0x7F);
     }

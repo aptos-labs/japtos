@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Deserializer.assertFinished()`, which rejects unread trailing bytes.
+
+### Fixed
+- `Deserializer` rejects malformed BCS with an `IOException`: lengths beyond the remaining input
+  (previously `OutOfMemoryError` or `NegativeArraySizeException` from a 5-byte input), non-canonical or
+  overflowing ULEB128, bools other than 0 or 1, and invalid UTF-8 strings. Empty strings and vectors at
+  the end of the input are now accepted. `KeylessPublicKey.fromHexString` rejects trailing bytes.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
