@@ -757,7 +757,7 @@ git clone https://github.com/aptos-labs/japtos.git
 cd japtos
 
 mvn compile   # compile
-mvn package   # build the JAR
+mvn package -DskipTests   # build the JAR
 ```
 
 ## Testing
@@ -777,8 +777,8 @@ mvn verify -P integration-tests
 Run a single test class or method:
 
 ```bash
-mvn test -Dtest=MultiKeyTests
-mvn test -Dtest=MultiKeyTests#testMultikeyPathDerivation
+mvn test -P unit-tests -Dtest=MultiKeyTests
+mvn test -P unit-tests -Dtest=MultiKeyTests#testMultikeyPathDerivation
 ```
 
 Both profiles produce a JaCoCo coverage report at `target/site/jacoco/jacoco.xml`, which CI

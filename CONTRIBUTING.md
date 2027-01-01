@@ -98,7 +98,7 @@ mvn test -P unit-tests
 mvn test -P unit-tests -Dtest=AptosClientTest
 mvn test -P unit-tests -Dtest=AptosClientTest#getAccount
 
-# Run the integration tests. They need a local node with a faucet: `aptos node run-localnet --with-faucet`
+# Run the integration tests. They need a local node with a faucet: `aptos node run-localnet`
 mvn test -P integration-tests
 ```
 
