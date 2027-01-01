@@ -40,6 +40,11 @@ public class GasStationClient {
     /**
      * Signs and submits a transaction to the gas station.
      *
+     * <p>Only a request refused with HTTP 429 is repeated ({@link GasStationClientOptions#getMaxRetries()}). After
+     * a connection error, timeout or 5xx the transaction may have been submitted. Its hash depends on the fee
+     * payer's signature and is not known here, so check the sender's sequence number before sending a
+     * replacement.</p>
+     *
      * @param transaction             the raw transaction to submit (can be RawTransaction or RawTransactionWithFeePayer)
      * @param senderAuthenticator     the authenticator for the transaction sender
      * @param secondaryAuthenticators optional authenticators for secondary signers
@@ -91,15 +96,17 @@ public class GasStationClient {
 
         // Make HTTP POST request
         HttpResponse response = httpClient.post(url, headers, bodyBytes);
+        long delay = 500;
+        for (int i = 0; i < options.getMaxRetries() && response.getStatusCode() == 429; i++) {
+            Thread.sleep(delay);
+            delay = Math.min(delay * 2, 2000);
+            response = httpClient.post(url, headers, bodyBytes);
+        }
 
         if (!response.isSuccessful()) {
             String errorMessage = "Failed to submit transaction to gas station: " +
                     response.getStatusCode() + " " + response.getBody();
-            System.err.println("Gas Station Error Details:");
-            System.err.println("URL: " + url);
-            System.err.println("Status Code: " + response.getStatusCode());
-            System.err.println("Response Body: " + response.getBody());
-            System.err.println("Request Body: " + requestBody);
+            Logger.debug("Gas station request to %s failed: %s", url, errorMessage);
             throw new GasStationClientException(errorMessage);
         }
 
@@ -119,7 +126,7 @@ public class GasStationClient {
      */
     private String getBaseUrl() {
         if (options.getBaseUrl() != null && !options.getBaseUrl().isEmpty()) {
-            return options.getBaseUrl();
+            return options.getBaseUrl().replaceAll("/+$", "");
         }
 
         String envSegment = "prod".equals(options.getEnv()) ? "" : "." + options.getEnv();

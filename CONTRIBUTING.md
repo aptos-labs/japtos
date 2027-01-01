@@ -49,7 +49,7 @@ Feature suggestions are welcome! Please open an issue with:
 
 4. **Run tests**
    ```bash
-   mvn test
+   mvn test -P unit-tests
    ```
 
 5. **Update documentation**
@@ -66,7 +66,7 @@ Feature suggestions are welcome! Please open an issue with:
 
 ### Prerequisites
 
-- Java 8 or higher (Java 17 recommended)
+- Java 17 or higher
 - Maven 3.6 or higher
 - Git
 
@@ -80,25 +80,30 @@ cd japtos
 # Compile the project
 mvn compile
 
-# Run tests
-mvn test
+# Run the unit tests (no network needed)
+mvn test -P unit-tests
 
 # Package the JAR
-mvn package
+mvn package -DskipTests
 ```
 
 ### Running Tests
 
 ```bash
-# Run all tests
-mvn test
+# Run the unit tests. This works without a network and is what a pull request must pass.
+# Add -o once the dependencies are downloaded to keep Maven itself offline.
+mvn test -P unit-tests
 
-# Run a specific test class
-mvn test -Dtest=AccountGenerationTests
+# Run one test class, or one test method
+mvn test -P unit-tests -Dtest=AptosClientTest
+mvn test -P unit-tests -Dtest=AptosClientTest#getAccount
 
-# Run a specific test method
-mvn test -Dtest=AccountGenerationTests#testAccountGeneration
+# Run the integration tests. They need a local node with a faucet: `aptos node run-localnet --with-faucet`
+mvn test -P integration-tests
 ```
+
+Plain `mvn test` runs both groups against testnet, where the integration tests fail because there is no automatic
+faucet. Tag tests that need a node with `@Tag("integration")`.
 
 ## Code Style Guidelines
 

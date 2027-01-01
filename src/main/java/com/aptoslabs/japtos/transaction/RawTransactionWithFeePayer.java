@@ -7,6 +7,7 @@ import com.aptoslabs.japtos.utils.Logger;
 import com.aptoslabs.japtos.types.TransactionPayload;
 
 import java.io.IOException;
+import java.util.List;
 
 /**
  * Represents a raw transaction with a fee payer (sponsor) for gas fees.
@@ -14,15 +15,34 @@ import java.io.IOException;
  */
 public class RawTransactionWithFeePayer implements Serializable {
     private final RawTransaction rawTransaction;
+    private final List<AccountAddress> secondarySignerAddresses;
     private final AccountAddress feePayerAddress;
 
     public RawTransactionWithFeePayer(RawTransaction rawTransaction, AccountAddress feePayerAddress) {
+        this(rawTransaction, List.of(), feePayerAddress);
+    }
+
+    /**
+     * Creates a sponsored transaction with secondary signers.
+     *
+     * @param rawTransaction           the raw transaction
+     * @param secondarySignerAddresses the secondary signers' addresses, as signed (may be empty)
+     * @param feePayerAddress          the fee payer's address
+     */
+    public RawTransactionWithFeePayer(RawTransaction rawTransaction,
+                                      List<AccountAddress> secondarySignerAddresses,
+                                      AccountAddress feePayerAddress) {
         this.rawTransaction = rawTransaction;
+        this.secondarySignerAddresses = List.copyOf(secondarySignerAddresses);
         this.feePayerAddress = feePayerAddress;
     }
 
     public RawTransaction getRawTransaction() {
         return rawTransaction;
+    }
+
+    public List<AccountAddress> getSecondarySignerAddresses() {
+        return secondarySignerAddresses;
     }
 
     public AccountAddress getFeePayerAddress() {
@@ -59,9 +79,16 @@ public class RawTransactionWithFeePayer implements Serializable {
 
     @Override
     public void serialize(Serializer serializer) throws IOException {
-        // Serialize as SimpleTransaction (matches TypeScript SDK format)
+        // Serialize as SimpleTransaction, or as MultiAgentTransaction if there are secondary signers
+        // (matches TypeScript SDK format)
         // 1. Serialize the raw transaction
         rawTransaction.serialize(serializer);
+        if (!secondarySignerAddresses.isEmpty()) {
+            serializer.serializeU32AsUleb128(secondarySignerAddresses.size());
+            for (AccountAddress address : secondarySignerAddresses) {
+                serializer.serializeAccountAddress(address);
+            }
+        }
         // 2. Serialize boolean indicating fee payer is present
         serializer.serializeBool(true);
         // 3. Serialize the fee payer address

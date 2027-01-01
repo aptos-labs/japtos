@@ -512,6 +512,7 @@ import com.aptoslabs.japtos.client.dto.Transaction;
 PendingTransaction pendingTx = client.submitTransaction(signedTx);
 System.out.println("Transaction Hash: " + pendingTx.getHash());
 
+// Waits up to 30 seconds; pass a java.time.Duration to change that.
 Transaction tx = client.waitForTransaction(pendingTx.getHash());
 System.out.println("Success: " + tx.isSuccess());
 ```
@@ -623,10 +624,16 @@ import com.aptoslabs.japtos.api.AptosConfig;
 import com.aptoslabs.japtos.client.AptosClient;
 import com.aptoslabs.japtos.core.AccountAddress;
 
-// Option 1: GasStationSettings as an AptosConfig plugin.
+// The gas station's fee payer account. Every signer signs this address.
+AccountAddress feePayerAddress = AccountAddress.fromHex(
+        "0x0000000000000000000000000000000000000000000000000000000000000abc");
+
+// Option 1: GasStationSettings as an AptosConfig plugin. Every transaction submitted with this config
+// goes through the gas station.
 GasStationSettings settings = GasStationSettings.builder()
         .apiKey("your_api_key_here")
-        .endpoint("https://gas-station.testnet.aptoslabs.com")
+        .endpoint("https://api.testnet.aptoslabs.com/gs/v1") // base URL
+        .feePayerAddress(feePayerAddress)
         .build();
 
 AptosConfig pluginConfig = AptosConfig.builder()
@@ -642,8 +649,6 @@ GasStationClientOptions options = new GasStationClientOptions.Builder()
         .apiKey("your_api_key_here")
         .build();
 
-AccountAddress feePayerAddress = AccountAddress.fromHex(
-        "0x0000000000000000000000000000000000000000000000000000000000000abc");
 GasStationTransactionSubmitter gasStation =
         new GasStationTransactionSubmitter(options, feePayerAddress);
 
@@ -665,7 +670,7 @@ import com.aptoslabs.japtos.client.dto.PendingTransaction;
 import java.util.List;
 
 // rawTx, account, and feePayerAddress come from the transaction and gas-station
-// setup examples above; submitterClient is the gas-station-backed client.
+// setup examples above; submitterClient is a gas-station-backed client (either option).
 RawTransactionWithData feePayerTxn = RawTransactionWithData.feePayer(
         rawTx,
         List.of(),        // secondary signer addresses
@@ -679,6 +684,9 @@ SignedTransaction signedTx = new SignedTransaction(rawTx, auth);
 // signer's APT balance is unchanged.
 PendingTransaction pending = submitterClient.submitTransaction(signedTx);
 ```
+
+With secondary signers, have them sign the same `feePayerTxn` and submit
+`SignedTransaction.multiAgent(rawTx, auth, secondaryAddresses, secondaryAuths)`.
 
 ### Sponsored (fee-payer) and multi-agent transactions
 

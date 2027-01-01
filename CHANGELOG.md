@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   balances above 2^63 - 1), `SignedTransaction.getTransactionHash()`,
   `AptosClientException.getTransactionHash()`, and `HttpClient.get` with a timeout (a default method: override it
   in custom clients so that waiting can interrupt a slow request).
+- `GasStationSettings.Builder.feePayerAddress`, `GasStationClientOptions.Builder.maxRetries`, and
+  `RawTransactionWithFeePayer` with secondary signers.
 
 ### Changed
 - `RawTransaction` and `Transaction` throw `IllegalArgumentException` for a chain ID outside 0-255
@@ -66,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seconds), and polls after 0.2 to 2 seconds instead of always 2.
 - **Breaking:** `Network.DEVNET.getChainId()` throws `IllegalStateException` if the fullnode does not answer.
   Previously it returned 200, which is normally wrong. `MAINNET` and `TESTNET` no longer make a request.
+- **Breaking:** an `AptosConfig` with `GasStationSettings` now submits through the gas station, as the README
+  said. Previously the settings were ignored and the sender paid the gas. Set the new `feePayerAddress`: without
+  it, submitting throws `IllegalStateException` instead of sending an unsponsored transaction. `endpoint` is the
+  base URL, for example `https://api.testnet.aptoslabs.com/gs/v1`. `maxRetries` applies only to HTTP 429.
 
 ### Deprecated
 - `MultiEd25519Account.getPublicKey()` returns only the first key. Use `getMultiEd25519PublicKey()`.
@@ -106,6 +112,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value. It now reads `GET /v1`.
 - `getAccountCoinAmount` reports a balance that does not fit in a `long` with a clear `AptosClientException`.
 - Creating an `AptosConfig` or `AptosClient` without a log level no longer resets the SDK's log level to DEBUG.
+- `GasStationTransactionSubmitter` silently dropped secondary signers. They are now sent, and a transaction
+  signed for a different fee payer is rejected.
+- `GasStationClient` no longer prints the request to stderr when it fails.
 
 ## [2.1.0] - 2026-12-29
 

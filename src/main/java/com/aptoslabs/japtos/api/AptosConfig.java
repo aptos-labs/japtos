@@ -4,6 +4,8 @@ import com.aptoslabs.japtos.client.HttpClient;
 import com.aptoslabs.japtos.client.HttpClientImpl;
 import com.aptoslabs.japtos.client.dto.HttpResponse;
 import com.aptoslabs.japtos.client.dto.LedgerInfo;
+import com.aptoslabs.japtos.gasstation.GasStationSettings;
+import com.aptoslabs.japtos.gasstation.GasStationTransactionSubmitter;
 import com.aptoslabs.japtos.plugin.PluginSettings;
 import com.aptoslabs.japtos.transaction.TransactionSubmitter;
 import com.aptoslabs.japtos.utils.LogLevel;
@@ -35,7 +37,13 @@ public class AptosConfig {
         this.client = builder.client != null ? builder.client : new HttpClientImpl();
         this.network = builder.network;
         this.pluginSettings = builder.pluginSettings != null ? new HashMap<>(builder.pluginSettings) : new HashMap<>();
-        this.transactionSubmitter = builder.transactionSubmitter;
+        this.transactionSubmitter = builder.transactionSubmitter != null
+                ? builder.transactionSubmitter
+                : pluginSettings.values().stream()
+                        .filter(GasStationSettings.class::isInstance)
+                        .findFirst()
+                        .map(settings -> new GasStationTransactionSubmitter((GasStationSettings) settings, builder.client))
+                        .orElse(null);
         this.logLevel = builder.logLevel != null ? builder.logLevel : LogLevel.DEBUG;
         if (builder.logLevel != null) {
             Logger.setLogLevel(builder.logLevel);
@@ -101,6 +109,10 @@ public class AptosConfig {
         return Optional.empty();
     }
 
+    /**
+     * Returns the submitter that handles transactions instead of the fullnode: the one given to the builder,
+     * or a gas station submitter if {@link GasStationSettings} are registered. Null if there is neither.
+     */
     public TransactionSubmitter getTransactionSubmitter() {
         return transactionSubmitter;
     }
