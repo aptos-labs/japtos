@@ -3,11 +3,14 @@ package com.aptoslabs.japtos.api;
 import com.aptoslabs.japtos.client.HttpClient;
 import com.aptoslabs.japtos.client.HttpClientImpl;
 import com.aptoslabs.japtos.client.dto.HttpResponse;
+import com.aptoslabs.japtos.client.dto.LedgerInfo;
 import com.aptoslabs.japtos.plugin.PluginSettings;
 import com.aptoslabs.japtos.transaction.TransactionSubmitter;
 import com.aptoslabs.japtos.utils.LogLevel;
 import com.aptoslabs.japtos.utils.Logger;
+import com.google.gson.Gson;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -34,7 +37,9 @@ public class AptosConfig {
         this.pluginSettings = builder.pluginSettings != null ? new HashMap<>(builder.pluginSettings) : new HashMap<>();
         this.transactionSubmitter = builder.transactionSubmitter;
         this.logLevel = builder.logLevel != null ? builder.logLevel : LogLevel.DEBUG;
-        Logger.setLogLevel(this.logLevel);
+        if (builder.logLevel != null) {
+            Logger.setLogLevel(builder.logLevel);
+        }
     }
 
     public static AptosConfigBuilder builder() {
@@ -116,7 +121,7 @@ public class AptosConfig {
         private final String fullnode;
         private final String indexer;
         private final String faucet;
-        private Integer cachedChainId = null;
+        private volatile Integer cachedChainId = null;
 
         Network(String fullnode, String indexer, String faucet) {
             this.fullnode = fullnode;
@@ -136,65 +141,45 @@ public class AptosConfig {
             return faucet;
         }
 
+        /**
+         * Returns the network's chain ID.
+         *
+         * <p>Mainnet and testnet have fixed chain IDs. For {@link #DEVNET}, whose chain ID changes, and
+         * {@link #LOCALNET} the fullnode is asked, and its answer is remembered. If a local node does not
+         * answer, the usual local chain ID 4 is returned and the node is asked again next time.</p>
+         *
+         * @return the chain ID
+         * @throws IllegalStateException if the devnet chain ID cannot be read from the fullnode
+         */
         public int getChainId() {
-            if (cachedChainId == null) {
-                // Fetch chain ID from the fullnode
-                try {
-                    HttpClient client = new HttpClientImpl();
-                    String url = fullnode + "/v1";
-                    HttpResponse response = client.get(url, null);
-                    if (response.isSuccessful()) {
-                        // Parse the response to get chain ID
-                        // This is a simplified approach - in practice you might want to use a JSON parser
-                        String body = response.getBody();
-                        // Extract chain_id from the response
-                        // For now, we'll use a simple approach and fetch it via the ledger info endpoint
-                        String ledgerUrl = fullnode + "/v1/ledger_info";
-                        HttpResponse ledgerResponse = client.get(ledgerUrl, null);
-                        if (ledgerResponse.isSuccessful()) {
-                            String ledgerBody = ledgerResponse.getBody();
-                            // Simple JSON parsing to extract chain_id
-                            int chainIdIndex = ledgerBody.indexOf("\"chain_id\":");
-                            if (chainIdIndex != -1) {
-                                int startIndex = chainIdIndex + 12; // length of "chain_id":
-                                int endIndex = ledgerBody.indexOf(",", startIndex);
-                                if (endIndex == -1) {
-                                    endIndex = ledgerBody.indexOf("}", startIndex);
-                                }
-                                if (endIndex != -1) {
-                                    String chainIdStr = ledgerBody.substring(startIndex, endIndex).trim();
-                                    cachedChainId = Integer.parseInt(chainIdStr);
-                                }
-                            }
-                        }
-                    }
-                } catch (Exception e) {
-                    // If we can't fetch the chain ID, use a default value
-                    Logger.warn("Could not fetch chain ID from %s, using default: %s", fullnode, e.getMessage());
-                }
+            return switch (this) {
+                case MAINNET -> 1;
+                case TESTNET -> 2;
+                case DEVNET, LOCALNET -> cachedChainId != null ? cachedChainId : getChainId(new HttpClientImpl());
+            };
+        }
 
-                // Fallback to default values if fetching fails
-                if (cachedChainId == null) {
-                    switch (this) {
-                        case MAINNET:
-                            cachedChainId = 1;
-                            break;
-                        case TESTNET:
-                            cachedChainId = 2;
-                            break;
-                        case DEVNET:
-                            cachedChainId = 200;
-                            break;
-                        case LOCALNET:
-                            cachedChainId = 4;
-                            break;
-                        default:
-                            cachedChainId = 1;
-                            break;
-                    }
+        /** Reads the chain ID through {@code client}. Package-private for tests. */
+        int getChainId(HttpClient client) {
+            try {
+                HttpResponse response = client.get(fullnode + "/v1", null, Duration.ofSeconds(10));
+                if (!response.isSuccessful()) {
+                    throw new IllegalStateException("HTTP " + response.getStatusCode());
                 }
+                LedgerInfo ledgerInfo = new Gson().fromJson(response.getBody(), LedgerInfo.class);
+                if (ledgerInfo == null || ledgerInfo.getChainId() < 1 || ledgerInfo.getChainId() > 255) {
+                    throw new IllegalStateException("no valid chain_id in the response");
+                }
+                cachedChainId = ledgerInfo.getChainId();
+                return ledgerInfo.getChainId();
+            } catch (Exception e) {
+                if (this == LOCALNET) {
+                    Logger.warn("Could not fetch chain ID from %s, using 4: %s", fullnode, e.getMessage());
+                    return 4;
+                }
+                throw new IllegalStateException(
+                        "Could not fetch the chain ID of " + name() + " from " + fullnode + ": " + e.getMessage(), e);
             }
-            return cachedChainId;
         }
     }
 
@@ -288,6 +273,13 @@ public class AptosConfig {
             return this;
         }
 
+        /**
+         * Sets the log level of the whole SDK when the config is built. Without this call the current level
+         * is kept ({@link LogLevel#DEBUG} at startup).
+         *
+         * @param logLevel the log level
+         * @return this builder
+         */
         public AptosConfigBuilder logLevel(LogLevel logLevel) {
             this.logLevel = logLevel;
             return this;

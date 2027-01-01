@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Bip39Utils.generateMnemonic()` (12 words) and `generateMnemonic(int strengthBits)` from `SecureRandom`, and
   `Bip39Utils.entropyToMnemonic(byte[])`, which follows BIP-39.
 - `Bip44Utils.derivePrivateKeyFromSeed(path, seed)`, for example for BIP-39 phrases in other languages.
+- `AptosClient.waitForTransaction(hash, Duration timeout)`, `AptosClient.getAccountBalance` (`BigInteger`, for
+  balances above 2^63 - 1), `SignedTransaction.getTransactionHash()`,
+  `AptosClientException.getTransactionHash()`, and `HttpClient.get` with a timeout (a default method: override it
+  in custom clients so that waiting can interrupt a slow request).
 
 ### Changed
 - `RawTransaction` and `Transaction` throw `IllegalArgumentException` for a chain ID outside 0-255
@@ -58,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed the cryptography of the whole application on first use. SHA3-256 comes from the platform, or directly
   from the BouncyCastle classes if the platform has none (older Android versions). An application that relied on
   the SDK to register the `BC` provider must do so itself.
+- `waitForTransaction` waits up to 30 seconds, including time spent in requests (previously 11 polls, about 22
+  seconds), and polls after 0.2 to 2 seconds instead of always 2.
+- **Breaking:** `Network.DEVNET.getChainId()` throws `IllegalStateException` if the fullnode does not answer.
+  Previously it returned 200, which is normally wrong. `MAINNET` and `TESTNET` no longer make a request.
 
 ### Deprecated
 - `MultiEd25519Account.getPublicKey()` returns only the first key. Use `getMultiEd25519PublicKey()`.
@@ -89,6 +97,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Security:** `MultiEd25519PublicKey.verifySignature` accepted one signature by the first key whatever the
   threshold. It now requires a `MultiEd25519Signature` with at least threshold valid signatures; a plain
   signature is accepted only for a threshold of 1.
+- `waitForTransaction` gave up on the first 404, 408, 429, 5xx or connection error, although the transaction could
+  still commit. These are now retried until the timeout; other 4xx errors are still reported at once. Errors name
+  the transaction.
+- `submitTransaction` looks the transaction up by hash after a connection error, timeout or 5xx, and returns it if
+  the node has it. Otherwise the exception carries the hash. Transactions are still sent only once.
+- `Network.getChainId()` called an endpoint that does not exist, so it always returned and remembered a hardcoded
+  value. It now reads `GET /v1`.
+- `getAccountCoinAmount` reports a balance that does not fit in a `long` with a clear `AptosClientException`.
+- Creating an `AptosConfig` or `AptosClient` without a log level no longer resets the SDK's log level to DEBUG.
 
 ## [2.1.0] - 2026-12-29
 

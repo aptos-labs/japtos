@@ -4,6 +4,7 @@ import com.aptoslabs.japtos.client.dto.HttpResponse;
 import okhttp3.*;
 import okhttp3.Request.Builder;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -57,6 +58,11 @@ public class HttpClientImpl implements HttpClient {
      */
     @Override
     public HttpResponse get(String url, Map<String, String> headers) throws Exception {
+        return get(url, headers, null);
+    }
+
+    @Override
+    public HttpResponse get(String url, Map<String, String> headers, Duration timeout) throws Exception {
         Builder requestBuilder = new Request.Builder().url(url);
 
         if (headers != null) {
@@ -65,7 +71,11 @@ public class HttpClientImpl implements HttpClient {
             }
         }
 
-        try (Response response = client.newCall(requestBuilder.build()).execute()) {
+        Call call = client.newCall(requestBuilder.build());
+        if (timeout != null) {
+            call.timeout().timeout(Math.max(1, timeout.toMillis()), TimeUnit.MILLISECONDS);
+        }
+        try (Response response = call.execute()) {
             String body = response.body() != null ? response.body().string() : null;
             return new HttpResponse(
                     response.code(),

@@ -9,7 +9,11 @@ import com.aptoslabs.japtos.transaction.TransactionSubmitter;
 import com.aptoslabs.japtos.utils.Logger;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 
+import java.io.IOException;
+import java.math.BigInteger;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,6 +34,14 @@ import java.util.Map;
  * @since 1.0.0
  */
 public class AptosClient {
+    private static final Duration DEFAULT_WAIT_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration MAX_REQUEST_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration FINAL_REQUEST_TIMEOUT = Duration.ofSeconds(1);
+    private static final long INITIAL_POLL_DELAY_MS = 200;
+    private static final long MAX_POLL_DELAY_MS = 2000;
+    private static final int SUBMIT_LOOKUPS = 3;
+    private static final long SUBMIT_LOOKUP_DELAY_MS = 500;
+
     private final AptosConfig config;
     private final Gson gson;
     private final TransactionSubmitter transactionSubmitter;
@@ -109,6 +121,11 @@ public class AptosClient {
      * If a pluggable TransactionSubmitter is configured, it will be used.
      * Otherwise, the transaction is submitted to the default fullnode endpoint.
      *
+     * <p>The transaction is sent once. If the outcome is unknown (connection error, timeout or 5xx), it is
+     * looked up by its hash: when the node has it, the submission succeeded and is returned as such. Otherwise
+     * the exception carries the hash in {@link AptosClientException#getTransactionHash()}. The transaction may
+     * still be committed, so check that hash before sending a replacement.</p>
+     *
      * @param signedTransaction the complete signed transaction to submit
      * @return a pending transaction object containing the transaction hash
      * @throws Exception if the transaction submission fails
@@ -126,75 +143,137 @@ public class AptosClient {
 
         byte[] transactionBytes = signedTransaction.bcsToBytes();
 
-        HttpResponse response = config.getClient().post(url, headers, transactionBytes);
+        String hash = signedTransaction.getTransactionHash();
 
-        if (!response.isSuccessful()) {
-            throw new AptosClientException("Failed to submit transaction: " + response.getStatusCode() + " " + response.getBody());
+        HttpResponse response;
+        try {
+            response = config.getClient().post(url, headers, transactionBytes);
+        } catch (IOException e) {
+            return findSubmitted(hash, e.toString(), e);
         }
-
-        return gson.fromJson(response.getBody(), PendingTransaction.class);
+        if (response.getStatusCode() >= 500 || response.getStatusCode() == 408) {
+            return findSubmitted(hash, response.getStatusCode() + " " + response.getBody(), null);
+        }
+        if (!response.isSuccessful()) {
+            throw new AptosClientException("Failed to submit transaction: " + response.getStatusCode() + " "
+                    + response.getBody(), null, hash);
+        }
+        try {
+            PendingTransaction pending = gson.fromJson(response.getBody(), PendingTransaction.class);
+            if (pending != null && pending.getHash() != null) {
+                return pending;
+            }
+            return findSubmitted(hash, "no transaction hash in the response", null);
+        } catch (JsonParseException e) {
+            return findSubmitted(hash, "unreadable response", e);
+        }
     }
 
+    /**
+     * Resolves a submission whose outcome is unknown by looking up the transaction's hash.
+     */
+    private PendingTransaction findSubmitted(String hash, String reason, Exception cause) throws InterruptedException {
+        Logger.warn("Submission of %s had no clear outcome (%s), looking it up", hash, reason);
+        String url = config.getFullnode() + "/v1/transactions/by_hash/" + hash;
+        for (int i = 0; i < SUBMIT_LOOKUPS && !Thread.currentThread().isInterrupted(); i++) {
+            if (i > 0) {
+                Thread.sleep(SUBMIT_LOOKUP_DELAY_MS);
+            }
+            try {
+                HttpResponse response = config.getClient().get(url, getDefaultHeaders(), MAX_REQUEST_TIMEOUT);
+                if (response.isSuccessful()) {
+                    PendingTransaction found = gson.fromJson(response.getBody(), PendingTransaction.class);
+                    if (found != null && hash.equals(found.getHash())) {
+                        return found;
+                    }
+                }
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                Logger.debug("Lookup of %s failed: %s", hash, e.getMessage());
+            }
+        }
+        throw new AptosClientException("Failed to submit transaction: " + reason + ". The outcome is unknown and "
+                + "transaction " + hash + " was not found; it may still be committed, so check it before resubmitting.",
+                cause, hash);
+    }
 
     /**
-     * Waits for a transaction to be committed to the blockchain.
+     * Waits up to 30 seconds for a transaction to be committed to the blockchain.
      *
      * @param hash the transaction hash to wait for
      * @return the committed transaction details
      * @throws Exception if the transaction fails or times out
+     * @see #waitForTransaction(String, Duration)
      */
     public Transaction waitForTransaction(String hash) throws Exception {
-        return waitForTransaction(hash, 0);
+        return waitForTransaction(hash, DEFAULT_WAIT_TIMEOUT);
     }
 
     /**
-     * Waits for a transaction to be committed with retry logic.
+     * Waits for a transaction to be committed to the blockchain.
      *
-     * @param hash     the transaction hash to wait for
-     * @param attempts the current attempt number (used for timeout)
+     * <p>A node that does not know the transaction yet (404), is rate limiting (429) or has a temporary problem
+     * (408, 5xx, connection errors) is asked again until {@code timeout} has passed. The timeout includes the time
+     * spent in requests; one last check, of at most a second, is made when it expires.</p>
+     *
+     * @param hash    the transaction hash to wait for
+     * @param timeout how long to wait
      * @return the committed transaction details
-     * @throws Exception if the transaction fails or maximum attempts exceeded
+     * @throws AptosClientException if the transaction failed, the node rejected the request, or the timeout
+     *                              passed. {@link AptosClientException#getTransactionHash()} returns {@code hash}
+     * @throws Exception            if the thread is interrupted or the HTTP client fails in another way
      */
-    private Transaction waitForTransaction(String hash, int attempts) throws Exception {
-        if (attempts > 10) { // 20 seconds timeout
-            throw new AptosClientException("Transaction timeout: transaction remained pending for too long. This may indicate that the LOCALNET node is not processing transactions properly.");
+    public Transaction waitForTransaction(String hash, Duration timeout) throws Exception {
+        String url = config.getFullnode() + "/v1/transactions/by_hash/" + hash;
+        long deadline = System.nanoTime() + timeout.toNanos();
+        long delay = INITIAL_POLL_DELAY_MS;
+        String lastError = null;
+        Exception lastCause = null;
+
+        while (true) {
+            Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
+            boolean last = remaining.isNegative() || remaining.isZero();
+            Duration requestTimeout = last ? FINAL_REQUEST_TIMEOUT
+                    : remaining.compareTo(MAX_REQUEST_TIMEOUT) < 0 ? remaining : MAX_REQUEST_TIMEOUT;
+            try {
+                HttpResponse response = config.getClient().get(url, getDefaultHeaders(), requestTimeout);
+                Logger.debug("Transaction %s: HTTP %d %s", hash, response.getStatusCode(), response.getBody());
+                int status = response.getStatusCode();
+                if (response.isSuccessful()) {
+                    Transaction transaction = gson.fromJson(response.getBody(), Transaction.class);
+                    if (transaction != null && !"pending_transaction".equals(transaction.getType())) {
+                        if (!transaction.isSuccess()) {
+                            throw new AptosClientException("Transaction failed with VM status: "
+                                    + transaction.getVmStatus() + " (" + hash + ")", null, hash);
+                        }
+                        Logger.info("Transaction committed successfully");
+                        return transaction;
+                    }
+                    lastError = "transaction is pending";
+                } else if (status == 404 || status == 408 || status == 429 || status >= 500) {
+                    lastError = status + " " + response.getBody();
+                } else {
+                    throw new AptosClientException("Failed to wait for transaction " + hash + ": " + status + " "
+                            + response.getBody(), null, hash);
+                }
+                lastCause = null;
+            } catch (IOException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
+                lastError = e.toString();
+                lastCause = e;
+            }
+
+            if (last) {
+                throw new AptosClientException("Transaction timeout: " + hash + " was not committed within "
+                        + timeout.toMillis() + " ms. Last result: " + lastError, lastCause, hash);
+            }
+            long remainingMs = Math.max(0, (deadline - System.nanoTime()) / 1_000_000 + 1);
+            Thread.sleep(Math.min(delay, remainingMs));
+            delay = Math.min(delay * 3 / 2, MAX_POLL_DELAY_MS);
         }
-
-        String url = config.getFullnode() + "/v1/transactions/by_hash/" + hash + "?wait=true";
-        Map<String, String> headers = getDefaultHeaders();
-
-        Logger.debug("Waiting for transaction: %s (attempt %d)", hash, attempts + 1);
-        Logger.debug("URL: %s", url);
-
-        HttpResponse response = config.getClient().get(url, headers);
-
-        Logger.debug("Transaction response code: %d", response.getStatusCode());
-        Logger.debug("Transaction response body: %s", response.getBody());
-
-        if (!response.isSuccessful()) {
-            throw new AptosClientException("Failed to wait for transaction: " + response.getStatusCode() + " " + response.getBody());
-        }
-
-        Transaction transaction = gson.fromJson(response.getBody(), Transaction.class);
-        Logger.debug("Transaction type: %s", transaction.getType());
-        Logger.debug("Transaction success: %s", transaction.isSuccess());
-        Logger.debug("Transaction VM status: %s", transaction.getVmStatus());
-
-        // Check if transaction is still pending
-        if ("pending_transaction".equals(transaction.getType())) {
-            Logger.debug("Transaction is still pending, waiting for it to be committed...");
-            // Wait a bit more and try again
-            Thread.sleep(2000);
-            return waitForTransaction(hash, attempts + 1);
-        }
-
-        // Check if transaction failed
-        if (!transaction.isSuccess()) {
-            throw new AptosClientException("Transaction failed with VM status: " + transaction.getVmStatus());
-        }
-
-        Logger.info("Transaction committed successfully");
-        return transaction;
     }
 
     /**
@@ -255,27 +334,39 @@ public class AptosClient {
      * @param accountAddress the account address to query
      * @param assetType      the asset type identifier (e.g., "0x1::aptos_coin::AptosCoin")
      * @return the token balance in the smallest unit (octas for APT)
-     * @throws Exception if the balance lookup fails
+     * @throws AptosClientException if the balance does not fit in a {@code long}; see {@link #getAccountBalance}
+     * @throws Exception            if the balance lookup fails
      */
     public long getAccountCoinAmount(AccountAddress accountAddress, String assetType) throws Exception {
-        String url = config.getFullnode() + "/v1/accounts/" + accountAddress.toString() + "/balance/" + assetType;
-        Map<String, String> headers = getDefaultHeaders();
-        headers.put("Accept", "application/json");
+        BigInteger balance = getAccountBalance(accountAddress, assetType);
+        if (balance.bitLength() > 63) {
+            throw new AptosClientException(
+                    "Balance " + balance + " does not fit in a long; use getAccountBalance");
+        }
+        return balance.longValue();
+    }
 
-        HttpResponse response = config.getClient().get(url, headers);
+    /**
+     * Retrieves the balance of a specific token for the specified account, whatever its size.
+     *
+     * @param accountAddress the account address to query
+     * @param assetType      the asset type identifier (e.g., "0x1::aptos_coin::AptosCoin")
+     * @return the token balance in the smallest unit (octas for APT)
+     * @throws Exception if the balance lookup fails
+     */
+    public BigInteger getAccountBalance(AccountAddress accountAddress, String assetType) throws Exception {
+        String url = config.getFullnode() + "/v1/accounts/" + accountAddress.toString() + "/balance/" + assetType;
+
+        HttpResponse response = config.getClient().get(url, getDefaultHeaders());
 
         if (!response.isSuccessful()) {
             throw new AptosClientException("Failed to get account balance: " + response.getStatusCode() + " " + response.getBody());
         }
-
-        String amount = "0";
         try {
-            amount = String.valueOf(response.getBody());
-        } catch (Exception e) {
-            Logger.error("Failed to deserialize balance response", e);
-            throw new AptosClientException("Failed to deserialize balance response: " + e.getMessage());
+            return new BigInteger(String.valueOf(response.getBody()).trim());
+        } catch (NumberFormatException e) {
+            throw new AptosClientException("Unexpected balance response: " + response.getBody(), e);
         }
-        return Long.parseLong(amount);
     }
 
     /**
@@ -297,13 +388,15 @@ public class AptosClient {
      * invalid responses, or other client-related errors.</p>
      */
     public static class AptosClientException extends RuntimeException {
+        private final String transactionHash;
+
         /**
          * Constructs a new AptosClientException with the specified message.
          *
          * @param message the detail message explaining the error
          */
         public AptosClientException(String message) {
-            super(message);
+            this(message, null, null);
         }
 
         /**
@@ -313,7 +406,27 @@ public class AptosClient {
          * @param cause   the underlying cause of the exception
          */
         public AptosClientException(String message, Throwable cause) {
+            this(message, cause, null);
+        }
+
+        /**
+         * Constructs a new AptosClientException about a transaction.
+         *
+         * @param message         the detail message explaining the error
+         * @param cause           the underlying cause of the exception, or null
+         * @param transactionHash the hash of the transaction
+         */
+        public AptosClientException(String message, Throwable cause, String transactionHash) {
             super(message, cause);
+            this.transactionHash = transactionHash;
+        }
+
+        /**
+         * Returns the hash of the transaction that was being submitted or waited for, or null if the error is
+         * not about a transaction.
+         */
+        public String getTransactionHash() {
+            return transactionHash;
         }
     }
 }

@@ -202,9 +202,9 @@ class AptosClientTest {
     }
 
     @Test
-    @DisplayName("waitForTransaction surfaces a non-2xx lookup as an exception")
+    @DisplayName("waitForTransaction surfaces a rejected lookup as an exception")
     void waitForTransactionHttpError() {
-        RecordingHttpClient http = new RecordingHttpClient().enqueue(500, "err");
+        RecordingHttpClient http = new RecordingHttpClient().enqueue(400, "err");
         AptosClient client = clientWith(http);
         assertThrows(AptosClient.AptosClientException.class, () -> client.waitForTransaction("0xh"));
     }

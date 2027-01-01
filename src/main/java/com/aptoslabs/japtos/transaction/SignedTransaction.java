@@ -4,8 +4,11 @@ import com.aptoslabs.japtos.bcs.Serializable;
 import com.aptoslabs.japtos.bcs.Serializer;
 import com.aptoslabs.japtos.core.AccountAddress;
 import com.aptoslabs.japtos.transaction.authenticator.*;
+import com.aptoslabs.japtos.utils.CryptoUtils;
+import com.aptoslabs.japtos.utils.HexUtils;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -222,6 +225,21 @@ public class SignedTransaction implements Serializable {
     public void serialize(Serializer serializer) throws IOException {
         rawTransaction.serialize(serializer);
         authenticator.serialize(serializer);
+    }
+
+    /**
+     * Computes the hash by which the network identifies this transaction, without contacting a node.
+     *
+     * @return the transaction hash as a hex string with '0x' prefix
+     */
+    public String getTransactionHash() {
+        byte[] prefix = CryptoUtils.sha3_256("APTOS::Transaction".getBytes(StandardCharsets.UTF_8));
+        byte[] transaction = bcsToBytes();
+        // BCS(Transaction::UserTransaction(SignedTransaction)), enum variant 0
+        byte[] preimage = new byte[prefix.length + 1 + transaction.length];
+        System.arraycopy(prefix, 0, preimage, 0, prefix.length);
+        System.arraycopy(transaction, 0, preimage, prefix.length + 1, transaction.length);
+        return "0x" + HexUtils.bytesToHex(CryptoUtils.sha3_256(preimage));
     }
 
     /**

@@ -46,7 +46,7 @@ import java.time.format.DateTimeFormatter;
  * @since 1.1.6
  */
 public class Logger {
-    private static LogLevel currentLevel = LogLevel.DEBUG; // Default to DEBUG
+    private static volatile LogLevel currentLevel = LogLevel.DEBUG; // Default to DEBUG
     private static final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
     /**
